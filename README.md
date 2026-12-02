@@ -2,7 +2,7 @@
 
 **Live site:** https://simonchss.github.io/Shipping-Map-project-/
 
-A public, live map of 14 wind-powered merchant ships (sailing cargo ships, wing-sail and rotor-sail vessels). It shows AIS positions, a 72-hour three-model weather forecast along each ship's route, wind, wave and current layers on the map, and a transparent **risk** and **position-uncertainty** score for every vessel.
+A public, live map of 16 wind-powered merchant ships (sailing cargo ships, wing-sail and rotor-sail vessels). It shows AIS positions, a 72-hour three-model weather forecast along each ship's route, wind, wave and current layers on the map, and a transparent **risk** and **position-uncertainty** score for every vessel.
 
 Free to run: GitHub Pages hosts it, GitHub Actions updates it, Open Waters AIS and Fintraffic Digitraffic supply AIS (no keys needed), and Open-Meteo supplies weather. There's no server to maintain.
 
