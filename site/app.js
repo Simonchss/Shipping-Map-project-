@@ -58,10 +58,13 @@ function scoreUncertainty(p) {
 // ---------- map ----------
 const map = L.map('map', { worldCopyJump: true, minZoom: 2, zoomControl: false }).setView([40, -20], 3);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-  maxZoom: 12, subdomains: 'abcd',
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a> · Weather <a href="https://open-meteo.com/">Open-Meteo</a> · AIS <a href="https://aisstream.io">aisstream.io</a>',
+// Esri World Ocean base map (free with attribution), with its place-name labels on top.
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Ocean';
+L.tileLayer(`${ESRI}/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}`, {
+  maxZoom: 13, maxNativeZoom: 10,
+  attribution: 'Base map &copy; <a href="https://www.esri.com">Esri</a>, GEBCO, NOAA, National Geographic, Garmin, HERE · Weather <a href="https://open-meteo.com/">Open-Meteo</a> · AIS <a href="https://aisstream.io">aisstream.io</a>',
 }).addTo(map);
+L.tileLayer(`${ESRI}/World_Ocean_Reference/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 13, maxNativeZoom: 10, pane: 'shadowPane', opacity: .9 }).addTo(map);
 for (const [p, z] of [['waves', 350], ['currents', 370], ['wind', 380]]) map.createPane(p).style.zIndex = z;
 const lyr = Object.fromEntries(['waves', 'currents', 'wind', 'unc', 'tracks', 'route', 'cursor', 'ships'].map(k => [k, L.layerGroup().addTo(map)]));
 
