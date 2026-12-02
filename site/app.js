@@ -62,7 +62,7 @@ L.control.zoom({ position: 'bottomright' }).addTo(map);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Ocean';
 L.tileLayer(`${ESRI}/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}`, {
   maxZoom: 13, maxNativeZoom: 10,
-  attribution: 'Base map &copy; <a href="https://www.esri.com">Esri</a>, GEBCO, NOAA, National Geographic, Garmin, HERE · Weather <a href="https://open-meteo.com/">Open-Meteo</a> · AIS <a href="https://aisstream.io">aisstream.io</a>',
+  attribution: 'Base map &copy; <a href="https://www.esri.com">Esri</a>, GEBCO, NOAA, National Geographic, Garmin, HERE · Weather <a href="https://open-meteo.com/">Open-Meteo</a> · AIS <a href="https://openwaters.io/ais/">Open Waters AIS</a>, <a href="https://www.digitraffic.fi/en/">Fintraffic</a> (CC BY 4.0)',
 }).addTo(map);
 L.tileLayer(`${ESRI}/World_Ocean_Reference/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 13, maxNativeZoom: 10, pane: 'shadowPane', opacity: .9 }).addTo(map);
 for (const [p, z] of [['waves', 350], ['currents', 370], ['wind', 380]]) map.createPane(p).style.zIndex = z;
@@ -262,7 +262,7 @@ function renderDetail() {
   if (!f || !p || p.lat == null) { box.hidden = true; return; }
   box.hidden = false;
   const u = S.unc[f.mmsi], rk = S.risk[f.mmsi], d = S.wx[f.mmsi];
-  const head = `<div class="dhead"><div><h2>${esc(f.name)}</h2><p class="sub">${esc(f.operator)} · ${esc(f.rig)} · ${esc(f.loa)} m · MMSI ${esc(f.mmsi)}${p.destination ? ` · to ${esc(p.destination)}` : ''}${p.eta ? `, ETA ${esc(p.eta)}` : ''}</p></div><button class="icon close" type="button" aria-label="Close details"><svg><use href="#i-close"/></svg></button></div>`;
+  const head = `<div class="dhead"><div><h2>${esc(f.name)}</h2><p class="sub">${esc(f.operator)} · ${esc(f.rig)} · ${esc(f.loa)} m · MMSI ${esc(f.mmsi)}${p.source ? ` · AIS via ${esc(p.source)}` : ''}${p.destination ? ` · to ${esc(p.destination)}` : ''}${p.eta ? `, ETA ${esc(p.eta)}` : ''}</p></div><button class="icon close" type="button" aria-label="Close details"><svg><use href="#i-close"/></svg></button></div>`;
   const warn = d?.pressureDrop12h != null && d.pressureDrop12h >= SC.PRESSURE_DROP ? `<p class="warn">Pressure falling ${esc(fmt(d.pressureDrop12h, 1))} hPa in 12 h along the route: a deepening low.</p>` : '';
   if (!d?.rows) { box.innerHTML = head + `<div class="sgrid">${uncBlock(u)}</div><p class="sub">Forecast loading…</p>`; return; }
   const { moving, rows } = d;

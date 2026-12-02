@@ -30,6 +30,7 @@ jobs:
       - name: Collect AIS positions
         run: node scripts/fetch-ais.mjs
         env:
+          OPENWATERS_TOKEN: ${{ secrets.OPENWATERS_TOKEN }}
           AISSTREAM_API_KEY: ${{ secrets.AISSTREAM_API_KEY }}
           LISTEN_SECONDS: 120
           PREVIOUS_URL: ${{ steps.pages.outputs.base_url }}/data/positions.json

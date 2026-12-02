@@ -4,14 +4,14 @@
 
 A public, live map of 14 wind-powered merchant ships (sailing cargo ships, wing-sail and rotor-sail vessels). It shows AIS positions, a 72-hour three-model weather forecast along each ship's route, wind, wave and current layers on the map, and a transparent **risk** and **position-uncertainty** score for every vessel.
 
-Free to run: GitHub Pages hosts it, GitHub Actions updates it, aisstream.io supplies AIS and Open-Meteo supplies weather. There's no server to maintain.
+Free to run: GitHub Pages hosts it, GitHub Actions updates it, Open Waters AIS and Fintraffic Digitraffic supply AIS (no keys needed), and Open-Meteo supplies weather. There's no server to maintain.
 
 ## How it works
 
 ```
 GitHub Actions (every ~10 min)                          Visitor's browser
  ├─ scripts/fetch-ais.mjs                                ├─ data/fleet.json, positions.json, weather.json
- │   listens 120 s to aisstream.io for the fleet's MMSIs ├─ scores risk + uncertainty (scoring.js)
+ │   Open Waters stream (120 s) + Fintraffic REST         ├─ scores risk + uncertainty (scoring.js)
  │   merges with the last deployed positions.json        ├─ map layers for the visible area: wind,
  ├─ scripts/fetch-weather.mjs (every ~3 h)               │   waves, currents (Open-Meteo, 0–72 h scrubber)
  │   72 h route forecast per ship: ECMWF + GFS + ICON     └─ falls back to computing route weather itself
@@ -23,15 +23,32 @@ GitHub Actions (every ~10 min)                          Visitor's browser
 - **No data commits.** Positions and weather carry over between runs by reading the currently deployed files, so the repo history isn't flooded.
 - **One shared forecast.** Route weather is computed once every 3 h and shared by all visitors. That keeps the site well inside Open-Meteo's free limits. The global models only update every 6 h anyway.
 
-## Set up (about 10 minutes)
+## Set up
 
-1. **Push this folder** to the `main` branch of a public GitHub repository.
-2. **Get a free AIS key:** sign in at <https://aisstream.io>, open *API Keys* and create one.
-3. **Add the key as a secret:** repo → *Settings → Secrets and variables → Actions → New repository secret*, name it `AISSTREAM_API_KEY`.
-4. **Turn on Pages:** repo → *Settings → Pages → Build and deployment → Source: GitHub Actions*.
-5. **Run it once:** *Actions → Update AIS positions and deploy → Run workflow*. The site will be at `https://<user>.github.io/<repo>/`.
+Already done for this repo. To set up a copy:
 
-Until the secret is set, the site shows clearly labelled sample positions. The weather is always real.
+1. Push this folder to the `main` branch of a public GitHub repository.
+2. Repo → *Settings → Pages → Build and deployment → Source: GitHub Actions*.
+3. *Actions → Update AIS positions and deploy → Run workflow*.
+
+No API keys are needed. Optional secrets (repo → *Settings → Secrets and variables → Actions*):
+
+| Secret | What it does |
+|---|---|
+| `OPENWATERS_TOKEN` | Free personal token from <https://openwaters.io/ais/> (no account or email) for higher limits than anonymous use |
+| `AISSTREAM_API_KEY` | Adds aisstream.io as an extra source, if you have a key |
+
+The site shows labelled sample positions until the first real position arrives.
+
+## AIS sources
+
+| Source | Coverage | Access |
+|---|---|---|
+| [Open Waters AIS](https://openwaters.io/ais/) | Aggregates Kystverket, BarentsWatch, Fintraffic, volunteer receivers, AISHub and aisstream.io; strongest in the Nordics | Free for personal use, anonymous or with a free token; commercial use needs their agreement |
+| [Fintraffic Digitraffic](https://www.digitraffic.fi/en/marine-traffic/) | Finnish and Baltic waters | Open data, CC BY 4.0, no key |
+| aisstream.io (optional) | Global terrestrial | Only if you add a key |
+
+The newest fix from any source wins, and the ship's detail panel says which source it came from. Required credits are shown on the site: "Contains information from the Open Waters AIS volunteer database" and "Source: Fintraffic / digitraffic.fi, license CC 4.0 BY".
 
 ## The fleet
 
@@ -104,7 +121,7 @@ A risk score is flagged **low confidence** when uncertainty is 3 or more, or whe
 
 ### Limits, stated plainly
 
-- **Terrestrial AIS only:** aisstream.io relies on shore receivers, so ships mid-ocean show their last coastal fix. The uncertainty score and error circle exist for exactly this reason. Satellite AIS (paid: VesselFinder, Kpler/MarineTraffic, Datalastic) fixes it; only `scripts/fetch-ais.mjs` would change.
+- **Terrestrial AIS only:** the free sources rely on shore receivers, so ships mid-ocean show their last coastal fix. The uncertainty score and error circle exist for exactly this reason. Satellite AIS (paid: VesselFinder, Kpler/MarineTraffic, Datalastic) fixes it; only `scripts/fetch-ais.mjs` would change.
 - **Projected route:** the route ahead is projected from current course and speed, not the voyage plan.
 - **Typical cargo:** cargo classes describe each operator's typical trade, not voyage manifests.
 - **Free-tier weather:** Open-Meteo's free tier is for non-commercial use. A commercial project needs a paid Open-Meteo plan; the API is identical.
@@ -115,8 +132,8 @@ A risk score is flagged **low confidence** when uncertainty is 3 or more, or whe
 
 ```
 cd site && python3 -m http.server 8000                   # open http://localhost:8000
-AISSTREAM_API_KEY=... node scripts/fetch-ais.mjs          # refresh positions (Node 22+)
+node scripts/fetch-ais.mjs                                # refresh positions (Node 22+)
 node scripts/fetch-weather.mjs                            # refresh route weather
 ```
 
-Data: AIS © aisstream.io · Weather © Open-Meteo (CC BY 4.0; ECMWF, NOAA, DWD models) · Base map © Esri, GEBCO, NOAA, National Geographic, Garmin, HERE.
+Data: AIS: Open Waters AIS (contains information from the Open Waters AIS volunteer database), Fintraffic / digitraffic.fi (CC BY 4.0) · Weather © Open-Meteo (CC BY 4.0; ECMWF, NOAA, DWD models) · Base map © Esri, GEBCO, NOAA, National Geographic, Garmin, HERE.
