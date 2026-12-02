@@ -3,9 +3,10 @@
 // Needs Node 22+ (global WebSocket and fetch). No dependencies.
 //
 // Sources (all free; each is used when reachable, newest fix wins):
-//   1. Open Waters AIS  wss://ais.openwaters.io/v0/stream  (aisstream-compatible; anonymous
-//      or with a free personal token). Aggregates Kystverket, BarentsWatch, Fintraffic,
-//      volunteer receivers, AISHub and aisstream.io.
+//   1. Open Waters AIS  GET https://ais.openwaters.io/v1/vessels?mmsi=…  (no token needed; last
+//      known position per ship). With a free OPENWATERS_TOKEN it also listens to the
+//      aisstream-compatible stream for destinations and ETAs. Aggregates Kystverket,
+//      BarentsWatch, Fintraffic, volunteer receivers, AISHub and aisstream.io.
 //   2. Fintraffic Digitraffic REST (Finnish/Baltic waters, open data, no key).
 //   3. aisstream.io, only if an AISSTREAM_API_KEY secret exists.
 //
@@ -22,7 +23,7 @@ const PREV_URL = process.env.PREVIOUS_URL;
 const OUT = 'site/data/positions.json';
 const MAX_TRACK = 400;
 const TRACK_DAYS = 30;
-const UA = 'wind-fleet-live (github.com/Simonchss/Shipping-Map-project-)';
+const UA = 'wind-fleet-live/1.0 (https://github.com/Simonchss/Shipping-Map-project-)';
 
 const fleet = JSON.parse(await readFile('site/data/fleet.json', 'utf8')).ships;
 const wanted = new Set(fleet.map(s => String(s.mmsi)));
@@ -68,7 +69,7 @@ function applyPosition({ mmsi, lat, lon, time, cog, sog, heading, nav, name, sou
     cog: cog >= 0 && cog < 360 ? cog : null,
     sog: sog >= 0 && sog < 102.2 ? sog : null,
     heading: heading >= 0 && heading < 360 ? heading : null,
-    navStatus: nav != null ? (NAV[nav] ?? null) : s.navStatus ?? null,
+    navStatus: nav == null ? s.navStatus ?? null : typeof nav === 'string' ? nav.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : (NAV[nav] ?? null),
   });
   const last = s.track[s.track.length - 1], t = Date.parse(time);
   if (!last || Math.hypot(last[1] - s.lat, last[2] - s.lon) > 0.02 || t - last[0] > 30 * 60e3) s.track.push([t, s.lat, s.lon]);
@@ -119,6 +120,28 @@ function listenStream(source, url, key) {
   });
 }
 
+// ---------- Open Waters REST: last known position per MMSI (anonymous: 10 MMSIs per request) ----------
+async function openWatersRest() {
+  const token = process.env.OPENWATERS_TOKEN;
+  const headers = { 'User-Agent': UA, Accept: 'application/geo+json, application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+  const ids = [...wanted];
+  for (let i = 0; i < ids.length; i += 10) {
+    try {
+      const r = await fetch(`https://ais.openwaters.io/v1/vessels?mmsi=${ids.slice(i, i + 10).join(',')}`, { headers });
+      if (!r.ok) { console.log(`Open Waters REST: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`); continue; }
+      const j = await r.json();
+      for (const f of j.features || []) {
+        const p = f.properties || {}, [lon, lat] = f.geometry?.coordinates || [];
+        const seen = p.seen ?? p.time ?? p.timestamp;
+        const time = new Date(typeof seen === 'number' ? (seen < 1e12 ? seen * 1000 : seen) : seen);
+        applyPosition({ mmsi: p.mmsi ?? f.id, lat, lon, time: isNaN(time) ? new Date().toISOString() : time.toISOString(),
+          cog: p.cog, sog: p.sog, heading: p.heading, nav: p.nav_status, name: p.name, source: `Open Waters${p.source ? ` (${p.source})` : ''}` });
+        if (p.destination || p.eta) applyStatic(p.mmsi ?? f.id, { destination: p.destination, eta: p.eta });
+      }
+    } catch (e) { console.log(`Open Waters REST: ${e.message}`); }
+  }
+}
+
 // ---------- Fintraffic Digitraffic (REST, Finnish/Baltic waters) ----------
 async function digitraffic() {
   const base = 'https://meri.digitraffic.fi/api/ais/v1';
@@ -140,7 +163,9 @@ async function digitraffic() {
 }
 
 await Promise.all([
-  listenStream('Open Waters', process.env.OPENWATERS_URL || 'wss://ais.openwaters.io/v0/stream', process.env.OPENWATERS_TOKEN),
+  openWatersRest(),
+  // The aisstream-compatible stream needs a token; with one it also brings destinations and ETAs.
+  process.env.OPENWATERS_TOKEN ? listenStream('Open Waters stream', 'wss://ais.openwaters.io/v0/stream', process.env.OPENWATERS_TOKEN) : null,
   process.env.AISSTREAM_API_KEY ? listenStream('aisstream.io', 'wss://stream.aisstream.io/v0/stream', process.env.AISSTREAM_API_KEY) : null,
   digitraffic(),
 ]);
