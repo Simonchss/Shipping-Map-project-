@@ -98,6 +98,8 @@ Operator schedules change. Check each operator's schedule link (in `operators.js
 - **Layers menu:** wind field, wave height, ocean currents, ship tracks and position-uncertainty circles, plus the colour legends. Your choices are remembered.
 - **Time scrubber / play:** steps the map layers through the next 72 h. For the selected ship, a red marker shows where it will be at that time.
 - **Fleet rail:** search, filter by risk level, rig type and status (under way / in port), and sort by risk, wind, last fix or name.
+- **Hover card:** point at a ship to see a quick summary: operator, speed, destination and ETA, risk and uncertainty, wind, sea and wind angle, and the age of the last fix.
+- **Quick-view card:** click a ship (on the map or in the list) to pin that summary above it. The map centres so the ship and card are both visible while the full detail opens in the sidebar. Close with ×, the detail close button, or by clicking the ship again.
 - **Ship detail:** conditions now, the risk and uncertainty breakdowns, and the 72 h forecast table along the route.
 - **More menu (⋯):** CSV export of the whole fleet with every score input, and the scoring method.
 
