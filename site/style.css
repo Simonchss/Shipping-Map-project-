@@ -188,3 +188,17 @@ details[open]>.pill{background:var(--chip-on);color:var(--chip-on-ink);border-co
 .mate{height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-size:12.5px}
 .mate.on{background:var(--chip-on);color:var(--chip-on-ink);border-color:var(--chip-on)}
 @media(max-width:600px){.vblock dl div{grid-template-columns:minmax(0,1fr)}}
+
+/* hover card on ship markers */
+.leaflet-tooltip.shipcard{padding:0;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:var(--shadow);white-space:normal;font-family:"IBM Plex Sans",sans-serif}
+.leaflet-tooltip-top.shipcard::before{border-top-color:var(--panel)}
+.hc{width:250px;padding:10px 12px;display:grid;gap:4px;font-size:13px;line-height:1.35}
+.hc-h{display:flex;align-items:baseline;gap:8px}
+.hc-h b{font:600 16px var(--cond)}
+.hc-op{color:var(--mute);font-size:12.5px}
+.hc .voy{font-size:12.5px}
+.hc .scores{margin-top:2px}
+.hc-wx{display:flex;flex-wrap:wrap;gap:2px 12px;font:500 13px var(--cond);margin-top:2px}
+.hc-wx span{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.hc-ft{color:var(--mute);font-size:11.5px;border-top:1px solid var(--line);padding-top:5px;margin-top:3px}
+.hc-ft span{color:var(--sel)}
