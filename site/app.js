@@ -89,7 +89,12 @@ async function loadWeather() {
   let data = null, source = 'shared';
   try {
     const r = await fetch(`data/weather.json?t=${Date.now()}`);
-    if (r.ok) { const j = await r.json(); if (j.ships && Date.now() - Date.parse(j.generatedAt) < WX_FILE_MAX_AGE_H * 36e5) data = j; }
+    if (r.ok) {
+      const j = await r.json();
+      // use the shared forecast only if it is fresh and was computed where the ships are now
+      const fits = fixed().every(f => { const r0 = j.ships?.[f.mmsi]?.rows?.[0], e = S.unc[f.mmsi].est; return r0 && Math.hypot(r0.lat - e[0], r0.lon - e[1]) < 1.5; });
+      if (j.ships && fits && Date.now() - Date.parse(j.generatedAt) < WX_FILE_MAX_AGE_H * 36e5) data = j;
+    }
   } catch {}
   if (!data) {
     source = 'browser';

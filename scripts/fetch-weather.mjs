@@ -15,21 +15,6 @@ const MAX_AGE_MIN = Number(process.env.WEATHER_MAX_AGE_MIN || 170);
 const PREV = process.env.PREVIOUS_WEATHER_URL;
 const now = Date.now();
 
-if (PREV) {
-  try {
-    const r = await fetch(`${PREV}?t=${now}`);
-    if (r.ok) {
-      const j = await r.json();
-      const ageMin = (now - Date.parse(j.generatedAt)) / 60e3;
-      if (j.ships && ageMin < MAX_AGE_MIN) {
-        await writeFile(OUT, JSON.stringify(j));
-        console.log(`Weather is ${Math.round(ageMin)} min old: reused.`);
-        process.exit(0);
-      }
-    }
-  } catch (e) { console.log(`No previous weather: ${e.message}`); }
-}
-
 const fleet = JSON.parse(await readFile('site/data/fleet.json', 'utf8')).ships;
 const positions = JSON.parse(await readFile('site/data/positions.json', 'utf8'));
 const shift = positions.demo && positions.updatedAt ? now - Date.parse(positions.updatedAt) : 0;
@@ -41,6 +26,24 @@ const items = fleet.flatMap(f => {
   const e = WC.estimate(p, ageH);
   return [{ mmsi: f.mmsi, start: e.est, moving: e.moving, cog: p.cog, sog: p.sog }];
 });
+
+// Reuse the deployed forecast only if it is recent AND was computed for the same ship positions.
+if (PREV) {
+  try {
+    const r = await fetch(`${PREV}?t=${now}`);
+    if (r.ok) {
+      const j = await r.json();
+      const ageMin = (now - Date.parse(j.generatedAt)) / 60e3;
+      const moved = items.filter(it => { const r0 = j.ships?.[it.mmsi]?.rows?.[0]; return !r0 || Math.hypot(r0.lat - it.start[0], r0.lon - it.start[1]) > 0.5; });
+      if (j.ships && ageMin < MAX_AGE_MIN && moved.length === 0) {
+        await writeFile(OUT, JSON.stringify(j));
+        console.log(`Weather is ${Math.round(ageMin)} min old and ships are where it was computed: reused.`);
+        process.exit(0);
+      }
+      console.log(`Recomputing weather: ${Math.round(ageMin)} min old, ${moved.length} ship(s) moved or new.`);
+    }
+  } catch (e) { console.log(`No previous weather: ${e.message}`); }
+}
 
 try {
   const out = await WC.shipWeather(items, { t0: now / 1000 });
