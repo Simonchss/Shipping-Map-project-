@@ -26,11 +26,22 @@
   }
 
   // Dead-reckoned position now, and an error radius that grows with fix age.
-  function estimate(p, ageH) {
+  // With a known destination roughly ahead, the ship is moved along the great circle toward it
+  // (and stops there) instead of along its last course; that also allows reckoning further ahead.
+  function estimate(p, ageH, dest) {
+    const VC = root.VoyageCore;
     const moving = isMoving(p);
-    const est = moving && ageH <= 48 ? project(p.lat, p.lon, p.cog, p.sog * ageH) : [p.lat, p.lon];
-    const radiusNm = Math.min(600, moving ? 0.5 + ageH * (0.12 * p.sog + 0.6) : 0.3 + ageH * 0.02);
-    return { est, radiusNm, moving };
+    const toDest = !!(moving && dest && VC && VC.headingFits(p, dest));
+    let est = [p.lat, p.lon], arrived = false;
+    if (moving && toDest && ageH <= 21 * 24) {
+      const total = VC.distanceNm([p.lat, p.lon], dest), run = p.sog * ageH;
+      est = VC.along([p.lat, p.lon], dest, total ? run / total : 1);
+      arrived = run >= total;
+    } else if (moving && ageH <= 48) est = project(p.lat, p.lon, p.cog, p.sog * ageH);
+    // following a known destination keeps the error growing more slowly than open dead reckoning
+    const rate = toDest ? 0.06 * p.sog + 0.4 : 0.12 * (p.sog || 0) + 0.6;
+    const radiusNm = Math.min(600, moving ? 0.5 + ageH * rate : 0.3 + ageH * 0.02);
+    return { est, radiusNm, moving: moving && !arrived, toDest, arrived };
   }
 
   // True wind angle relative to heading: 0 = head to wind, ±180 = dead downwind, negative = port.
@@ -80,9 +91,26 @@
     return { v: median(vals), spread: vals.length > 1 ? Math.max(...vals) - Math.min(...vals) : null };
   }
 
-  // items: [{mmsi, start:[lat,lon], moving, cog, sog}]
+  // Route points for the forecast: toward the destination when known (stopping there), else along the course.
+  function routePoints(it, hours = ROUTE_HOURS) {
+    const VC = root.VoyageCore;
+    if (!it.moving) return hours.map(() => ({ pt: it.start, hdg: null }));
+    if (it.dest && VC) {
+      const total = VC.distanceNm(it.start, it.dest);
+      return hours.map(h => {
+        const f = total ? (it.sog * h) / total : 1;
+        if (f >= 1) return { pt: it.dest, hdg: null, arrived: true };
+        const pt = VC.along(it.start, it.dest, f);
+        return { pt, hdg: VC.bearing(pt, it.dest) };
+      });
+    }
+    return hours.map(h => ({ pt: project(it.start[0], it.start[1], it.cog, it.sog * h), hdg: it.cog }));
+  }
+
+  // items: [{mmsi, start:[lat,lon], moving, cog, sog, dest?:[lat,lon]}]
   async function shipWeather(items, { t0 = Date.now() / 1000, hours = ROUTE_HOURS } = {}) {
-    const pts = items.flatMap(it => hours.map(h => (it.moving ? project(it.start[0], it.start[1], it.cog, it.sog * h) : it.start)));
+    const plans = items.map(it => routePoints(it, hours));
+    const pts = plans.flatMap(pl => pl.map(x => x.pt));
     let wx, multiModel = true;
     try {
       wx = await om(FC, pts, `hourly=${FC_VARS}&models=${MODELS.join(',')}&wind_speed_unit=kn&forecast_days=4`);
@@ -93,7 +121,8 @@
     const sea = await om(MA, pts, `hourly=${MA_VARS}&forecast_days=4`).catch(() => []);
     const ships = {};
     let k = 0;
-    for (const it of items) {
+    for (const [n, it] of items.entries()) {
+      const plan = plans[n];
       const rows = hours.map((h, i) => {
         const w = wx[k + i], s = sea[k + i], t = t0 + h * 3600;
         const kn = sample(w, 'wind_speed_10m', t), dir = sample(w, 'wind_direction_10m', t, 'dir');
@@ -106,15 +135,15 @@
           wwh: r1(sample(s, 'wind_wave_height', t).v), swh: r1(sample(s, 'swell_wave_height', t).v),
           swp: r1(sample(s, 'swell_wave_period', t).v), swd: r1(sample(s, 'swell_wave_direction', t, 'dir').v),
           cur: r1(cur.v == null ? null : cur.v / 1.852), curDir: r1(sample(s, 'ocean_current_direction', t, 'dir').v), // km/h → kn
-          a: it.moving ? r1(twa(dir.v, it.cog)) : null,
+          a: plan[i].hdg != null ? r1(twa(dir.v, plan[i].hdg)) : null, hdg: r1(plan[i].hdg), arrived: plan[i].arrived || undefined,
         };
       });
       const p0 = rows[0]?.pres, p12 = rows.find(r => r.h === 12)?.pres;
-      ships[it.mmsi] = { moving: it.moving, rows, pressureDrop12h: p0 != null && p12 != null ? r1(p0 - p12) : null };
+      ships[it.mmsi] = { moving: it.moving, toDest: !!it.dest, rows, pressureDrop12h: p0 != null && p12 != null ? r1(p0 - p12) : null };
       k += hours.length;
     }
     return { generatedAt: new Date(t0 * 1000).toISOString(), multiModel, models: multiModel ? MODELS : ['best_match'], horizonH: HORIZON_H, ships };
   }
 
-  root.WeatherCore = { FC, MA, MODELS, HORIZON_H, ROUTE_HOURS, project, estimate, isMoving, twa, wrapLon, om, sample, idxAt, shipWeather };
+  root.WeatherCore = { FC, MA, MODELS, HORIZON_H, ROUTE_HOURS, project, estimate, routePoints, isMoving, twa, wrapLon, om, sample, idxAt, shipWeather };
 })(globalThis);

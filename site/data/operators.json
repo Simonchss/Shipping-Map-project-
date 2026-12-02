@@ -1,0 +1,48 @@
+{
+  "_comment": "Operators of the tracked ships. Each ship in fleet.json points here with operatorId. 'services' list the lines each operator runs, as port codes from ports.json. Keep 'sources' for any fact taken from the web, and 'asOf' for when it was checked.",
+  "asOf": "2026-12-02",
+  "operators": [
+    {
+      "id": "newtowt", "name": "NEWTOWT (TOWT)", "country": "France", "kind": "Sailing cargo line",
+      "website": "https://www.towt.eu", "tracker": "https://my.towt.eu/fleet", "schedule": "https://my.towt.eu/routes",
+      "services": [
+        { "name": "Europe ⇄ Brazil regular line", "ports": ["FRLEH", "FRFEC", "BRSSO"] },
+        { "name": "French overseas crossings", "ports": ["FRFEC", "GPPTP", "REPDG"] }
+      ],
+      "note": "TOWT was placed in judicial liquidation in April 2026; its business was taken over by NEWTOWT (July 2026), which took delivery of Atlantis in summer 2026.",
+      "sources": ["https://my.towt.eu/?lang=en", "https://www.wfw.com/press/wfw-advises-cic-led-syndicate-on-newtowt-takeover-of-towt/?l=en", "https://marinelink.com/news/piriou-delivers-third-windpowered-cargo-542604"]
+    },
+    {
+      "id": "grain-de-sail", "name": "Grain de Sail", "country": "France", "kind": "Sailing cargo schooners",
+      "website": "https://www.graindesail.com",
+      "services": [{ "name": "Saint-Malo ⇄ Americas and Caribbean (from AIS destinations)", "ports": ["FRSML"] }]
+    },
+    {
+      "id": "neoline", "name": "Neoline (with CMA CGM)", "country": "France", "kind": "Sail-powered ro-ro line",
+      "website": "https://www.neoline.eu",
+      "services": [{ "name": "North Atlantic line, 5–6 week rotation", "ports": ["BEZEE", "FRMTX", "PMFSP", "USBAL", "CAHAL"] }],
+      "note": "Zeebrugge joined the rotation in September 2026; CMA CGM sells space on the line.",
+      "sources": ["https://shipandbunker.com/news/world/552862-wind-powered-ro-ro-neoliner-origin-adds-zeebrugge-to-transatlantic-service", "https://www.marinelink.com/amp/news/cma-cgm-partners-neoline-537336"]
+    },
+    {
+      "id": "alizes", "name": "Alizés (Jifmar & Zéphyr & Borée)", "country": "France", "kind": "Wing-sail ro-ro, space logistics",
+      "services": [{ "name": "Ariane 6 components: European ports ⇄ Kourou", "ports": ["GFQKR"] }],
+      "note": "Joint venture of Jifmar Offshore Services and Zéphyr & Borée; Jifmar is the shipowner.",
+      "sources": ["https://oceanwings.com/news/canopee-spreads-her-wings", "https://www.vplp.fr/en/?p=20194"]
+    },
+    { "id": "enercon", "name": "Enercon", "country": "Germany", "kind": "Wind turbine maker (own ship)", "website": "https://www.enercon.de",
+      "services": [{ "name": "Wind turbine components and project cargo", "ports": ["DEEME"] }] },
+    { "id": "scandlines", "name": "Scandlines", "country": "Denmark / Germany", "kind": "Ferry operator", "website": "https://www.scandlines.com",
+      "services": [{ "name": "Rostock ⇄ Gedser ferry", "ports": ["DERSK", "DKGED"] }] },
+    { "id": "viking-line", "name": "Viking Line", "country": "Finland", "kind": "Ferry operator", "website": "https://www.vikingline.com",
+      "services": [{ "name": "Turku ⇄ Åland ⇄ Stockholm", "ports": ["FITKU", "FIMHQ", "FILAN", "SESTO"] }] },
+    { "id": "sea-cargo", "name": "Sea-Cargo", "country": "Norway", "kind": "Ro-ro / lo-lo short-sea", "website": "https://www.sea-cargo.no",
+      "services": [{ "name": "Norway ⇄ North Sea ports", "ports": ["RISAVIKA", "NOBGO"] }] },
+    { "id": "oldendorff", "name": "Oldendorff Carriers", "country": "Germany", "kind": "Dry bulk", "website": "https://www.oldendorff.com",
+      "services": [{ "name": "Tramp dry bulk, worldwide", "ports": [] }] },
+    { "id": "pan-ocean", "name": "Pan Ocean (for Vale)", "country": "South Korea", "kind": "Iron ore carriers", "website": "https://www.panocean.com",
+      "services": [{ "name": "Iron ore Brazil ⇄ China", "ports": ["BRTUB", "CNCFD"] }] },
+    { "id": "berge-bulk", "name": "Berge Bulk", "country": "Singapore", "kind": "Dry bulk", "website": "https://www.bergebulk.com",
+      "services": [{ "name": "Iron ore Brazil ⇄ Asia", "ports": ["BRPMA"] }] }
+  ]
+}

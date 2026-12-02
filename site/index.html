@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -37,6 +37,7 @@
         <label class="sw"><input type="checkbox" data-layer="wind" checked><span>Wind field</span><i></i></label>
         <label class="sw"><input type="checkbox" data-layer="waves" checked><span>Wave height</span><i></i></label>
         <label class="sw"><input type="checkbox" data-layer="currents"><span>Ocean currents</span><i></i></label>
+        <label class="sw"><input type="checkbox" data-layer="dest" checked><span>Destinations</span><i></i></label>
         <label class="sw"><input type="checkbox" data-layer="tracks" checked><span>Ship tracks</span><i></i></label>
         <label class="sw"><input type="checkbox" data-layer="unc" checked><span>Position uncertainty</span><i></i></label>
         <div class="legend">
@@ -60,9 +61,12 @@
 <main class="layout">
   <aside class="side">
     <div class="filters">
-      <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search ship or operator" autocomplete="off"></label>
+      <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search ship, operator or port" autocomplete="off"></label>
       <div class="chips" id="risk-chips" role="group" aria-label="Filter by risk"></div>
       <div class="chips" id="tech-chips" role="group" aria-label="Filter by wind technology"></div>
+      <label class="opsel"><span class="sr">Operator</span>
+        <select id="op-select" aria-label="Filter by operator"><option value="all">All operators</option></select>
+      </label>
       <div class="row">
         <div class="seg" id="status-seg" role="group" aria-label="Filter by status">
           <button type="button" data-v="all" aria-pressed="true">All</button>
@@ -74,6 +78,8 @@
             <option value="risk">Risk</option>
             <option value="wind">Wind</option>
             <option value="fix">Last fix</option>
+            <option value="arrival">Arrival</option>
+            <option value="operator">Operator</option>
             <option value="name">Name</option>
           </select>
         </label>
@@ -87,8 +93,9 @@
   <div id="map" class="map" role="region" aria-label="Map of fleet positions and weather"></div>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-<script src="weather-core.js?v=5"></script>
-<script src="scoring.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="voyage-core.js?v=7"></script>
+<script src="weather-core.js?v=7"></script>
+<script src="scoring.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

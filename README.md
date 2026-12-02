@@ -50,21 +50,48 @@ The site shows labelled sample positions until the first real position arrives.
 
 The newest fix from any source wins, and the ship's detail panel says which source it came from. Required credits are shown on the site: "Contains information from the Open Waters AIS volunteer database" and "Source: Fintraffic / digitraffic.fi, license CC 4.0 BY".
 
-## The fleet
+## The fleet, operators and voyages
 
-Edit `site/data/fleet.json` to change it. Each ship needs:
+Four data files in `site/data/` drive everything; edit them and push.
 
-| Field | Values |
+| File | What it holds |
 |---|---|
-| `mmsi`, `name`, `operator`, `loa` (metres) | identity and size |
-| `tech` | `sail`, `wing` or `rotor` (drives the rig filter) |
-| `propulsion` | `sail-primary`, `hybrid` or `wind-assisted` |
-| `cargo` | `general`, `roro`, `project`, `bulk`, `passenger` or `deck` |
+| `fleet.json` | Each ship: `mmsi`, `name`, `operatorId`, `loa`, `tech` (`sail`/`wing`/`rotor`), `propulsion`, `cargo`, `serviceSpeed` (kn, used for ETAs when a ship reports no speed) |
+| `operators.json` | Each operator: website, live tracker and schedule links, the lines it runs (as port codes), status notes, and the sources those facts came from |
+| `voyages.json` | Crossings published by operators (from, to, departure, arrival, link). A crossing under way overrides the AIS destination; the next one is shown as "Next scheduled". Currently seeded from the NEWTOWT schedule at <https://my.towt.eu/routes> |
+| `ports.json` | Port gazetteer for decoding AIS destinations: UN/LOCODE, name, country, position and the aliases ships actually type |
 
-The current list:
-- **Sail:** TOWT's Anemos and Artemis, Grain de Sail I and II, Neoline's Neoliner Origin
-- **Wing sail:** Canopée
-- **Rotor sail (Flettner):** E-Ship 1, Scandlines Copenhagen, Viking Grace, Viking Glory, SC Connector, Chinook Oldendorff, Sea Zhoushan, Berge Neblina
+Current fleet: 16 ships from 11 operators.
+- **NEWTOWT (TOWT):** Anemos, Artemis, Atlantis, Atlas
+- **Grain de Sail:** Grain de Sail and Grain de Sail II
+- **Neoline:** Neoliner Origin
+- **Alizés:** Canopée
+- **Enercon:** E-Ship 1
+- **Scandlines:** Copenhagen
+- **Viking Line:** Viking Grace and Viking Glory
+- **Sea-Cargo:** SC Connector
+- **Oldendorff:** Chinook Oldendorff
+- **Pan Ocean / Vale:** Sea Zhoushan
+- **Berge Bulk:** Berge Neblina
+
+### How destinations work
+
+Ships broadcast their destination as free text, such as `FR SML`, `ES LPA > BR SSO`, `SESTO-FIMHQ-FITKU` or `SAINT LOUIS`. `site/voyage-core.js` decodes it:
+1. **Pick the right part.** In `A > B`, the part after `>` is the destination. `A <> B` is treated as a round trip, not a direction.
+2. **Match ports.** Port codes are matched with or without the space (and when truncated), then port names and aliases.
+3. **Choose among several matches.** A ship under way gets the next port ahead of it on its course. A ship that has stopped gets the nearest match, which tells apart, for example, Saint-Louis on Marie-Galante and Saint-Louis in Senegal.
+
+If a destination isn't recognised, the ship's panel shows the raw text. Add the port to `ports.json`.
+
+### What the destination is used for
+
+- **Map:** a dotted line from each ship to its destination port.
+- **Voyage panel:** distance to go, the reported ETA (AIS or operator schedule), and the ETA at the ship's current speed, with the difference between the two.
+- **Ships far from any receiver:** when the destination lies roughly ahead (within 60° of the last course), the position estimate follows the great circle toward it, and so does the 72 h weather and risk forecast. Otherwise the last course is used, because a straight great circle can cross land. A ship that should have arrived is shown as "probably at …" with an "estimate" tag.
+
+### Keeping operator data current
+
+Operator schedules change. Check each operator's schedule link (in `operators.json`) every week or two, update `voyages.json`, and set `asOf`.
 
 ## Using the site
 

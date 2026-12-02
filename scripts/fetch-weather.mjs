@@ -8,8 +8,9 @@
 
 import { readFile, writeFile } from 'node:fs/promises';
 
+await import(new URL('../site/voyage-core.js', import.meta.url));
 await import(new URL('../site/weather-core.js', import.meta.url));
-const WC = globalThis.WeatherCore;
+const WC = globalThis.WeatherCore, VC = globalThis.VoyageCore;
 const OUT = 'site/data/weather.json';
 const MAX_AGE_MIN = Number(process.env.WEATHER_MAX_AGE_MIN || 170);
 const PREV = process.env.PREVIOUS_WEATHER_URL;
@@ -17,14 +18,18 @@ const now = Date.now();
 
 const fleet = JSON.parse(await readFile('site/data/fleet.json', 'utf8')).ships;
 const positions = JSON.parse(await readFile('site/data/positions.json', 'utf8'));
+const ports = JSON.parse(await readFile('site/data/ports.json', 'utf8')).ports;
+const voyages = JSON.parse(await readFile('site/data/voyages.json', 'utf8')).voyages;
 const shift = positions.demo && positions.updatedAt ? now - Date.parse(positions.updatedAt) : 0;
 
 const items = fleet.flatMap(f => {
   const p = positions.ships?.[f.mmsi];
   if (!p || p.lat == null) return [];
   const ageH = Math.max(0, (now - (Date.parse(p.time) + shift)) / 36e5);
-  const e = WC.estimate(p, ageH);
-  return [{ mmsi: f.mmsi, start: e.est, moving: e.moving, cog: p.cog, sog: p.sog }];
+  const v = VC.voyage(f, p, { ports, voyages }, now);
+  const destPt = v.to && !v.arrived ? [v.to.lat, v.to.lon] : null;
+  const e = WC.estimate(p, ageH, destPt);
+  return [{ mmsi: f.mmsi, start: e.est, moving: e.moving, cog: p.cog, sog: p.sog, dest: e.toDest ? destPt : null }];
 });
 
 // Reuse the deployed forecast only if it is recent AND was computed for the same ship positions.
