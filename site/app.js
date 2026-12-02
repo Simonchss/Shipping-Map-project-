@@ -90,7 +90,9 @@ $('method').innerHTML = SC.methodHtml(esc);
 
 // ---------- data ----------
 async function loadFleet() {
-  const get = async (u, d) => { try { const r = await fetch(u); return r.ok ? await r.json() : d; } catch { return d; } };
+  // cache-bust per 5 minutes so edits to these files show up without a hard refresh
+  const v = Math.floor(Date.now() / 3e5);
+  const get = async (u, d) => { try { const r = await fetch(`${u}?v=${v}`); return r.ok ? await r.json() : d; } catch { return d; } };
   const [fleet, ports, ops, voy] = await Promise.all([get('data/fleet.json', null), get('data/ports.json', {}), get('data/operators.json', {}), get('data/voyages.json', {})]);
   if (!fleet) throw new Error('fleet');
   S.fleet = fleet.ships; S.ports = ports.ports || {}; S.voyages = voy.voyages || [];
