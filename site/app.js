@@ -1,0 +1,432 @@
+// Wind Fleet Live: AIS positions (data/positions.json, from GitHub Actions)
+// + route weather (data/weather.json, three-model consensus; browser fallback)
+// + map weather layers from Open-Meteo + risk / uncertainty scores (scoring.js).
+{
+const WC = globalThis.WeatherCore, SC = globalThis.Scoring;
+const POS_REFRESH_MS = 2 * 60e3, WX_REFRESH_MS = 30 * 60e3, WX_FILE_MAX_AGE_H = 6;
+
+const WIND = [[0, '#cfe8f3'], [8, '#9fd3e6'], [12, '#7cc8a4'], [18, '#c6dd6a'], [24, '#f2c84b'], [30, '#f09a3e'], [38, '#e0572e'], [46, '#a8326e']];
+const WAVE = [[0, '#e8f4f8'], [1, '#bfe0ec'], [2, '#8cc5dc'], [3, '#5ea6cb'], [4, '#4a7fbf'], [6, '#5b54a8'], [8, '#6b2f8c']];
+const TECH = { sail: 'Sails', wing: 'Wing sails', rotor: 'Rotor sails' };
+const stepColor = (scale, v) => { let c = scale[0][1]; for (const [t, col] of scale) if (v >= t) c = col; return c; };
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 0) => (v == null || Number.isNaN(v) ? '–' : Number(v).toFixed(d));
+const compass = d => d == null ? '' : ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(d / 22.5) % 16];
+const when = ts => new Date(ts * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+const visTxt = v => v == null ? '–' : v >= 10000 ? '10+ km' : v >= 1000 ? `${fmt(v / 1000, 1)} km` : `${fmt(v)} m`;
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+function ago(ms) {
+  const m = Math.round(ms / 60e3);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
+}
+// Arrow pointing where wind/current goes. `toward` = direction of travel (currents); otherwise meteorological FROM.
+const arrowSvg = (deg, color, size = 14, toward = false) =>
+  `<svg class="arr" viewBox="0 0 20 20" width="${size}" height="${size}" style="transform:rotate(${toward ? deg : (deg + 180) % 360}deg)"><path d="M10 1 L15 11 L11 9.5 L11 19 L9 19 L9 9.5 L5 11 Z" fill="${color}" stroke="#0b2a36" stroke-width=".8"/></svg>`;
+function pointOfSail(a) {
+  if (a == null) return '';
+  const x = Math.abs(a), side = a < 0 ? 'port' : 'stbd';
+  if (x < 40) return 'head to wind';
+  if (x < 70) return `close-hauled, ${side}`;
+  if (x < 100) return `beam reach, ${side}`;
+  if (x < 150) return `broad reach, ${side}`;
+  return 'running';
+}
+const goodSailing = (kn, a) => kn != null && a != null && kn >= 12 && kn <= 30 && Math.abs(a) >= 60 && Math.abs(a) <= 150;
+
+// ---------- state ----------
+const S = {
+  fleet: [], pos: {}, demo: false, updatedAt: null, timeShift: 0,
+  wx: {}, wxMeta: null, unc: {}, risk: {}, selected: null, hour: 0, grid: null,
+  f: { q: '', risk: 'all', tech: 'all', status: 'all', sort: store.get('wfl.sort', 'risk') },
+  layers: Object.assign({ wind: true, waves: true, currents: false, tracks: true, unc: true }, store.get('wfl.layers', {})),
+};
+const fixed = () => S.fleet.filter(f => S.pos[f.mmsi]?.lat != null);
+const headingOf = p => p.heading ?? p.cog;
+const fixTime = p => Date.parse(p.time) + S.timeShift;
+
+function scoreUncertainty(p) {
+  const ageH = Math.max(0, (Date.now() - fixTime(p)) / 36e5);
+  const e = WC.estimate(p, ageH);
+  return { ...SC.uncertainty(p, { ageH, moving: e.moving, berthed: !e.moving, demo: S.demo }), ageH, est: e.est, radiusNm: e.radiusNm, moving: e.moving, berthed: !e.moving };
+}
+
+// ---------- map ----------
+const map = L.map('map', { worldCopyJump: true, minZoom: 2, zoomControl: false }).setView([40, -20], 3);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  maxZoom: 12, subdomains: 'abcd',
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a> · Weather <a href="https://open-meteo.com/">Open-Meteo</a> · AIS <a href="https://aisstream.io">aisstream.io</a>',
+}).addTo(map);
+for (const [p, z] of [['waves', 350], ['currents', 370], ['wind', 380]]) map.createPane(p).style.zIndex = z;
+const lyr = Object.fromEntries(['waves', 'currents', 'wind', 'unc', 'tracks', 'route', 'cursor', 'ships'].map(k => [k, L.layerGroup().addTo(map)]));
+
+$('wind-scale').innerHTML = WIND.map(([t, c]) => `<span style="background:${c}">${t}</span>`).join('');
+$('wave-scale').innerHTML = WAVE.map(([t, c], i) => `<span style="background:${c};color:${i > 3 ? '#fff' : '#0b2a36'}">${t}</span>`).join('');
+$('method').innerHTML = SC.methodHtml(esc);
+
+// ---------- data ----------
+async function loadFleet() { S.fleet = (await (await fetch('data/fleet.json')).json()).ships; }
+async function loadPositions() {
+  const r = await fetch(`data/positions.json?t=${Date.now()}`);
+  if (!r.ok) throw new Error(`positions HTTP ${r.status}`);
+  const j = await r.json();
+  S.demo = !!j.demo;
+  S.updatedAt = j.updatedAt ? Date.parse(j.updatedAt) : null;
+  S.timeShift = S.demo && S.updatedAt ? Date.now() - S.updatedAt : 0; // static demo file: keep its relative ages
+  S.pos = j.ships || {};
+  for (const f of fixed()) S.unc[f.mmsi] = scoreUncertainty(S.pos[f.mmsi]);
+}
+// Shared forecast from the GitHub Action; computed here only if it is missing or stale.
+async function loadWeather() {
+  let data = null, source = 'shared';
+  try {
+    const r = await fetch(`data/weather.json?t=${Date.now()}`);
+    if (r.ok) { const j = await r.json(); if (j.ships && Date.now() - Date.parse(j.generatedAt) < WX_FILE_MAX_AGE_H * 36e5) data = j; }
+  } catch {}
+  if (!data) {
+    source = 'browser';
+    const items = fixed().map(f => { const p = S.pos[f.mmsi], u = S.unc[f.mmsi]; return { mmsi: f.mmsi, start: u.est, moving: u.moving, cog: p.cog, sog: p.sog }; });
+    try { data = await WC.shipWeather(items); } catch (e) { console.warn('Weather failed', e); return; }
+  }
+  S.wx = data.ships || {};
+  S.wxMeta = { generatedAt: Date.parse(data.generatedAt), multiModel: data.multiModel, source };
+  scoreAll();
+}
+function scoreAll() {
+  for (const f of fixed()) {
+    const d = S.wx[f.mmsi], u = S.unc[f.mmsi];
+    S.risk[f.mmsi] = d?.rows?.length ? SC.risk(f, d.rows, { moving: d.moving, berthed: !d.moving, uncertainty: u.score }) : null;
+  }
+}
+
+// ---------- header status ----------
+function renderStatus() {
+  const el = $('status');
+  if (!S.updatedAt) { el.textContent = 'No position data yet'; return; }
+  const age = Date.now() - S.updatedAt - S.timeShift;
+  const wx = S.wxMeta ? ` · weather ${S.wxMeta.multiModel ? '3-model' : '1-model'}, ${ago(Date.now() - S.wxMeta.generatedAt)}` : '';
+  el.innerHTML = `<span class="dot${age > 40 * 60e3 ? ' old' : ''}"></span>${esc(fixed().length)}/${esc(S.fleet.length)} ships · AIS ${esc(ago(age))}${esc(wx)}`;
+  $('demo').hidden = !S.demo;
+}
+
+// ---------- filters ----------
+const statusOf = f => { const u = S.unc[f.mmsi]; return !u ? 'nofix' : u.moving ? 'underway' : 'port'; };
+function visibleShips() {
+  const q = S.f.q.trim().toLowerCase();
+  const list = S.fleet.filter(f =>
+    (!q || `${f.name} ${f.operator} ${f.rig}`.toLowerCase().includes(q)) &&
+    (S.f.risk === 'all' || S.risk[f.mmsi]?.label === S.f.risk) &&
+    (S.f.tech === 'all' || f.tech === S.f.tech) &&
+    (S.f.status === 'all' || statusOf(f) === S.f.status));
+  const key = {
+    risk: f => -(S.risk[f.mmsi]?.score ?? -1),
+    wind: f => -(S.wx[f.mmsi]?.rows?.[0]?.kn ?? -1),
+    fix: f => (S.pos[f.mmsi]?.time ? -Date.parse(S.pos[f.mmsi].time) : Infinity),
+    name: f => f.name.toLowerCase(),
+  }[S.f.sort];
+  return list.sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : 0; });
+}
+function renderChips() {
+  const count = pred => S.fleet.filter(pred).length;
+  const riskOpts = [['all', 'All risk'], ...['Severe', 'High', 'Moderate', 'Low'].map(l => [l, l])];
+  $('risk-chips').innerHTML = riskOpts.map(([v, l]) => {
+    const n = v === 'all' ? S.fleet.length : count(f => S.risk[f.mmsi]?.label === v);
+    const col = { Severe: '#a8326e', High: '#e0572e', Moderate: '#c98a1b', Low: '#2a9d6f' }[v];
+    return `<button type="button" class="chip" data-k="risk" data-v="${esc(v)}" aria-pressed="${S.f.risk === v}" ${n || v === 'all' ? '' : 'disabled'}>${col ? `<i style="background:${col}"></i>` : ''}${esc(l)}<span>${esc(n)}</span></button>`;
+  }).join('');
+  $('tech-chips').innerHTML = [['all', 'All rigs'], ...Object.entries(TECH)].map(([v, l]) =>
+    `<button type="button" class="chip" data-k="tech" data-v="${esc(v)}" aria-pressed="${S.f.tech === v}">${esc(l)}<span>${esc(v === 'all' ? S.fleet.length : count(f => f.tech === v))}</span></button>`).join('');
+  for (const b of $('status-seg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === S.f.status));
+  $('sort').value = S.f.sort;
+}
+document.querySelector('.filters').addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]'); if (!b) return;
+  const k = b.dataset.k || 'status';
+  S.f[k] = S.f[k] === b.dataset.v && k !== 'status' ? 'all' : b.dataset.v;
+  renderList();
+});
+$('q').addEventListener('input', e => { S.f.q = e.target.value; renderList(); });
+$('sort').addEventListener('change', e => { S.f.sort = e.target.value; store.set('wfl.sort', S.f.sort); renderList(); });
+
+// ---------- fleet list ----------
+const badge = (name, sc) => sc
+  ? `<span class="badge" style="--b:${sc.color}" title="${esc(name)} ${esc(sc.score)} of ${esc(sc.max)}${sc.lowConfidence ? ', low confidence' : ''}"><b>${esc(sc.score)}<small>/${esc(sc.max)}</small></b>${esc(name)} ${esc(sc.label.toLowerCase())}${sc.lowConfidence ? '?' : ''}</span>` : '';
+
+function shipCard(f) {
+  const p = S.pos[f.mmsi], sel = S.selected === f.mmsi;
+  if (!p || p.lat == null) {
+    return `<li class="ship nofix${sel ? ' sel' : ''}" tabindex="0" data-m="${esc(f.mmsi)}"><div class="hd"><span class="nm">${esc(f.name)}</span><span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span></div><div class="op">${esc(f.operator)} · no AIS fix yet</div></li>`;
+  }
+  const u = S.unc[f.mmsi], d = S.wx[f.mmsi], n = d?.rows?.[0];
+  const moving = u.moving;
+  return `<li class="ship${sel ? ' sel' : ''}" tabindex="0" data-m="${esc(f.mmsi)}">
+    <div class="hd"><span class="nm">${esc(f.name)}</span><span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span><span class="ago">${esc(ago(Date.now() - fixTime(p)))}</span></div>
+    <div class="op">${esc(f.operator)} · ${moving ? `${esc(fmt(p.sog, 1))} kn ${esc(compass(p.cog))}` : esc(p.navStatus || 'Stationary')}${p.destination ? ` → ${esc(p.destination)}` : ''}</div>
+    <div class="scores">${badge('risk', S.risk[f.mmsi])}${badge('uncertainty', u)}</div>
+    ${n ? `<div class="wx">
+      <span>${n.kn != null ? arrowSvg(n.dir, stepColor(WIND, n.kn)) : ''}${esc(fmt(n.kn))}<small>kn</small>${n.spread != null ? `<em>±${esc(fmt(n.spread / 2))}</em>` : ''}</span>
+      <span><i>gust</i>${esc(fmt(n.gust))}</span>
+      <span><i>sea</i>${esc(fmt(n.wave, 1))}<small>m</small> ${n.per ? `${esc(fmt(n.per))}<small>s</small>` : ''}</span>
+      ${n.cur != null && n.cur >= 0.3 ? `<span><i>current</i>${esc(fmt(n.cur, 1))}<small>kn</small></span>` : ''}
+      ${moving && n.a != null ? `<span><i>TWA</i>${esc(fmt(Math.abs(n.a)))}°</span>` : ''}
+    </div>` : ''}
+  </li>`;
+}
+function renderList() {
+  renderChips();
+  const list = visibleShips();
+  $('fleet').innerHTML = list.map(shipCard).join('');
+  $('empty').hidden = list.length > 0;
+  renderShips(list);
+}
+
+// ---------- map: ships, tracks, uncertainty ----------
+function shipIcon(f, p) {
+  const sel = S.selected === f.mmsi, stale = Date.now() - fixTime(p) > 12 * 36e5;
+  const col = sel ? '#d8432c' : stale ? '#7d8f96' : '#0b2a36';
+  const ring = S.risk[f.mmsi]?.color || '#ffffff';
+  const h = headingOf(p);
+  const body = h == null || !S.unc[f.mmsi]?.moving
+    ? `<circle cx="14" cy="14" r="6" fill="${col}" stroke="#fff" stroke-width="2"/>`
+    : `<path d="M14 4 L20 22 L14 18 L8 22 Z" fill="${col}" stroke="#fff" stroke-width="1.6" transform="rotate(${h} 14 14)"/>`;
+  return L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14],
+    html: `<div class="mk"><svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12.5" fill="none" stroke="${ring}" stroke-width="3"/>${body}</svg><span class="lbl">${esc(f.name)}</span></div>` });
+}
+function renderShips(list = visibleShips()) {
+  lyr.ships.clearLayers(); lyr.tracks.clearLayers(); lyr.unc.clearLayers();
+  for (const f of list) {
+    const p = S.pos[f.mmsi]; if (!p || p.lat == null) continue;
+    const u = S.unc[f.mmsi], sel = S.selected === f.mmsi;
+    if (S.layers.tracks && p.track?.length > 1) {
+      let seg = [];
+      const flush = () => { if (seg.length > 1) L.polyline(seg, { color: sel ? '#d8432c' : '#0b2a36', weight: 1.5, opacity: .5, interactive: false }).addTo(lyr.tracks); seg = []; };
+      p.track.forEach((t, i) => { if (i && Math.abs(t[2] - p.track[i - 1][2]) > 180) flush(); seg.push([t[1], t[2]]); });
+      flush();
+    }
+    if (S.layers.unc && u.radiusNm > 2) {
+      L.circle(u.est, { radius: u.radiusNm * 1852, color: u.color, weight: 1.2, dashArray: '4 5', fillColor: u.color, fillOpacity: .08, interactive: false }).addTo(lyr.unc);
+      if (u.est[0] !== p.lat || u.est[1] !== p.lon) {
+        L.polyline([[p.lat, p.lon], u.est], { color: u.color, weight: 1, dashArray: '2 4', interactive: false }).addTo(lyr.unc);
+        L.circleMarker(u.est, { radius: 4, color: u.color, weight: 1.5, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(`${esc(f.name)}: estimated now (±${esc(fmt(u.radiusNm))} nm)`).addTo(lyr.unc);
+      }
+    }
+    L.marker([p.lat, p.lon], { icon: shipIcon(f, p), keyboard: false, zIndexOffset: sel ? 1000 : 0 })
+      .bindTooltip(`${esc(f.name)}: last AIS fix`, { direction: 'bottom', offset: [0, 10] })
+      .on('click', () => select(f.mmsi)).addTo(lyr.ships);
+  }
+}
+
+// ---------- detail panel ----------
+const factorRows = (factors, weighted) => factors.map(x =>
+  `<tr><td>${esc(x.name)}</td><td class="fv">${esc(x.value)}</td><td>${esc(x.s)}</td>${weighted ? `<td>${esc(Math.round(x.w * 100))}%</td>` : ''}</tr>`).join('');
+function riskBlock(rk) {
+  return `<div class="sblock" style="--b:${rk.color}">
+    <div class="shead"><span class="snum">${esc(rk.score)}<small>/25</small></span><span><b>Risk, next ${esc(SC.HORIZON_H)} h: ${esc(rk.label)}</b><br><span class="lc">Hazard ${esc(rk.H.score)} × vulnerability ${esc(rk.V.score)} · model agreement ${esc(rk.agreement.label.toLowerCase())}${rk.lowConfidence ? ` · low confidence (${esc(rk.confidenceWhy.join(', '))})` : ''}</span></span></div>
+    <div class="meter"><span style="width:${esc(rk.score * 4)}%"></span></div>
+    <table class="ft"><thead><tr><th>Weather hazard (worst of)</th><th></th><th>1–5</th></tr></thead><tbody>${factorRows(rk.H.factors, false)}
+      <tr class="tot"><td>Hazard</td><td class="fv">driven by ${esc(rk.H.driver.toLowerCase())}</td><td>${esc(rk.H.score)}</td></tr></tbody></table>
+    <table class="ft"><thead><tr><th>Vulnerability (weighted)</th><th></th><th>1–5</th><th>Wt</th></tr></thead><tbody>${factorRows(rk.V.factors, true)}
+      <tr class="tot"><td>Vulnerability</td><td></td><td>${esc(rk.V.score)}</td><td></td></tr></tbody></table></div>`;
+}
+function uncBlock(u) {
+  return `<div class="sblock" style="--b:${u.color}">
+    <div class="shead"><span class="snum">${esc(u.score)}<small>/5</small></span><span><b>Position uncertainty: ${esc(u.label)}</b>${u.radiusNm > 2 ? `<br><span class="lc">±${esc(fmt(u.radiusNm))} nm around the dead-reckoned position</span>` : ''}</span></div>
+    <div class="meter"><span style="width:${esc((u.score - 1) * 25)}%"></span></div>
+    <table class="ft"><thead><tr><th>Factor</th><th></th><th>1–5</th><th>Wt</th></tr></thead><tbody>${factorRows(u.factors, true)}</tbody></table></div>`;
+}
+function nowGrid(n, d) {
+  const cell = (k, v, sub = '') => `<div><span>${esc(k)}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  return `<div class="now">
+    ${cell('Wind', `${n.kn != null ? arrowSvg(n.dir, stepColor(WIND, n.kn), 13) : ''} ${esc(fmt(n.kn))} kn`, `${esc(compass(n.dir))}${n.spread != null ? ` · models ±${esc(fmt(n.spread / 2))}` : ''}`)}
+    ${cell('Gusts', `${esc(fmt(n.gust))} kn`)}
+    ${cell('Sea', `${esc(fmt(n.wave, 1))} m`, `${n.per ? `${esc(fmt(n.per))} s` : ''}${n.wdir != null ? ` from ${esc(compass(n.wdir))}` : ''}`)}
+    ${cell('Swell', `${esc(fmt(n.swh, 1))} m`, `${n.swp ? `${esc(fmt(n.swp))} s` : ''}${n.swd != null ? ` from ${esc(compass(n.swd))}` : ''}`)}
+    ${cell('Wind waves', `${esc(fmt(n.wwh, 1))} m`)}
+    ${cell('Current', `${esc(fmt(n.cur, 1))} kn`, n.curDir != null ? `setting ${esc(compass(n.curDir))}` : '')}
+    ${cell('Visibility', esc(visTxt(n.vis)))}
+    ${cell('Pressure', `${esc(fmt(n.pres))} hPa`, d.pressureDrop12h != null ? `${d.pressureDrop12h > 0 ? '−' : '+'}${esc(fmt(Math.abs(d.pressureDrop12h), 1))} in 12 h` : '')}
+  </div>`;
+}
+function renderDetail() {
+  const box = $('detail');
+  lyr.route.clearLayers(); lyr.cursor.clearLayers();
+  const f = S.fleet.find(x => x.mmsi === S.selected), p = f && S.pos[f.mmsi];
+  if (!f || !p || p.lat == null) { box.hidden = true; return; }
+  box.hidden = false;
+  const u = S.unc[f.mmsi], rk = S.risk[f.mmsi], d = S.wx[f.mmsi];
+  const head = `<div class="dhead"><div><h2>${esc(f.name)}</h2><p class="sub">${esc(f.operator)} · ${esc(f.rig)} · ${esc(f.loa)} m · MMSI ${esc(f.mmsi)}${p.destination ? ` · to ${esc(p.destination)}` : ''}${p.eta ? `, ETA ${esc(p.eta)}` : ''}</p></div><button class="icon close" type="button" aria-label="Close details"><svg><use href="#i-close"/></svg></button></div>`;
+  const warn = d?.pressureDrop12h != null && d.pressureDrop12h >= SC.PRESSURE_DROP ? `<p class="warn">Pressure falling ${esc(fmt(d.pressureDrop12h, 1))} hPa in 12 h along the route: a deepening low.</p>` : '';
+  if (!d?.rows) { box.innerHTML = head + `<div class="sgrid">${uncBlock(u)}</div><p class="sub">Forecast loading…</p>`; return; }
+  const { moving, rows } = d;
+  if (moving) {
+    const line = []; let prev = null;
+    for (const r of rows) { let lo = r.lon; if (prev != null) { while (lo - prev > 180) lo -= 360; while (prev - lo > 180) lo += 360; } line.push([r.lat, lo]); prev = lo; }
+    S.routeLine = line;
+    L.polyline(line, { color: '#d8432c', weight: 2, dashArray: '5 6', interactive: false }).addTo(lyr.route);
+    rows.forEach((r, i) => {
+      if (!i) return;
+      L.circleMarker(line[i], { radius: 5, color: '#0b2a36', weight: 1, fillColor: stepColor(WIND, r.kn ?? 0), fillOpacity: 1 })
+        .bindPopup(`<b>${esc(when(r.ts))}</b> (+${esc(r.h)} h)<br>Wind ${esc(fmt(r.kn))} kn ${esc(compass(r.dir))}, gust ${esc(fmt(r.gust))}<br>Sea ${esc(fmt(r.wave, 1))} m ${r.per ? esc(fmt(r.per)) + ' s' : ''}<br>${esc(pointOfSail(r.a))}`)
+        .addTo(lyr.route);
+    });
+  } else S.routeLine = null;
+  drawCursor();
+  box.innerHTML = head + warn + nowGrid(rows[0], d) +
+    `<div class="sgrid">${rk ? riskBlock(rk) : ''}${uncBlock(u)}</div>
+    <p class="sub">${moving ? `Next ${esc(SC.HORIZON_H)} h along course ${esc(fmt(p.cog))}° at ${esc(fmt(p.sog, 1))} kn, from the estimated position` : `Next ${esc(SC.HORIZON_H)} h at the current position`}</p>
+    <div class="scroll"><table class="fc"><thead><tr><th>Time</th><th>Wind</th><th>Gust</th><th>Sea</th><th>Vis.</th>${moving ? '<th>TWA</th>' : ''}</tr></thead><tbody>
+    ${rows.map(r => `<tr class="${goodSailing(r.kn, r.a) ? 'good' : ''}"><td>${esc(when(r.ts))}</td>
+      <td>${r.kn != null ? arrowSvg(r.dir, stepColor(WIND, r.kn), 12) : ''} ${esc(fmt(r.kn))}${r.spread != null && r.spread >= 6 ? `<em title="model spread">±${esc(fmt(r.spread / 2))}</em>` : ''}</td>
+      <td>${esc(fmt(r.gust))}</td><td>${esc(fmt(r.wave, 1))} m${r.per ? ` <span class="mute">${esc(fmt(r.per))}s</span>` : ''}${SC.steepness(r.wave, r.per) >= SC.STEEP && r.wave >= 1.5 ? ' <em title="steep seas">steep</em>' : ''}</td>
+      <td>${esc(visTxt(r.vis))}</td>
+      ${moving ? `<td title="${esc(pointOfSail(r.a))}">${esc(fmt(r.a == null ? null : Math.abs(r.a)))}°${r.a == null ? '' : r.a < 0 ? ' P' : ' S'}</td>` : ''}</tr>`).join('')}
+    </tbody></table></div>
+    <p class="key">${moving ? 'Green rows: 12–30 kn true wind, 60–150° off the bow, a rough "good sailing" window. ' : ''}Wind in kn, ± is half the spread between ECMWF, GFS and ICON where it exceeds 6 kn.</p>`;
+}
+function drawCursor() {
+  lyr.cursor.clearLayers();
+  if (!S.routeLine || !S.hour) return;
+  const i = S.hour / 6, a = S.routeLine[Math.floor(i)], b = S.routeLine[Math.min(Math.ceil(i), S.routeLine.length - 1)], t = i % 1;
+  if (!a || !b) return;
+  L.circleMarker([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], { radius: 8, color: '#d8432c', weight: 3, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(lyr.cursor);
+}
+function select(mmsi) {
+  S.selected = S.selected === mmsi ? null : mmsi;
+  const u = S.unc[mmsi];
+  if (S.selected && u) map.flyTo(u.est, Math.max(map.getZoom(), 5), { duration: .8 });
+  renderList(); renderDetail();
+  if (S.selected) $('detail').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+$('fleet').addEventListener('click', e => { const li = e.target.closest('.ship'); if (li) select(Number(li.dataset.m)); });
+$('fleet').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const li = e.target.closest('.ship'); if (li) { e.preventDefault(); select(Number(li.dataset.m)); } } });
+$('detail').addEventListener('click', e => { if (e.target.closest('.close')) select(S.selected); });
+
+// ---------- map weather layers (visible area, single best-match model) ----------
+let gridTimer = null, gridSeq = 0;
+const scheduleGrid = () => { clearTimeout(gridTimer); gridTimer = setTimeout(loadGrid, 700); };
+async function loadGrid() {
+  if (!S.layers.wind && !S.layers.waves && !S.layers.currents) { drawGrid(); return; }
+  const b = map.getBounds(), size = map.getSize();
+  const s = Math.max(b.getSouth(), -78), n = Math.min(b.getNorth(), 78);
+  let w = b.getWest(), e = b.getEast(); if (e - w > 360) { w = -180; e = 180; }
+  const nx = Math.max(4, Math.min(11, Math.round(size.x / 80))), ny = Math.max(3, Math.min(8, Math.round(size.y / 80)));
+  const key = [s, n, w, e].map(v => Math.round(v)).join() + `:${nx}x${ny}`;
+  if (S.grid?.key === key) { drawGrid(); return; }
+  const dx = (e - w) / nx, dy = (n - s) / ny, pts = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) pts.push([s + dy * (j + .5), w + dx * (i + .5)]);
+  const seq = ++gridSeq;
+  try {
+    const [wx, sea] = await Promise.all([
+      WC.om(WC.FC, pts, 'hourly=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn&forecast_days=4'),
+      WC.om(WC.MA, pts, 'hourly=wave_height,ocean_current_velocity,ocean_current_direction&forecast_days=4').catch(() => []),
+    ]);
+    if (seq !== gridSeq) return;
+    S.grid = { key, pts, dx, dy, wx, sea };
+    drawGrid();
+  } catch (err) { console.warn('Grid failed', err); }
+}
+function drawGrid() {
+  lyr.wind.clearLayers(); lyr.waves.clearLayers(); lyr.currents.clearLayers();
+  const g = S.grid; if (!g) return;
+  const t = Date.now() / 1000 + S.hour * 3600;
+  g.pts.forEach(([lat, lon], k) => {
+    const land = (g.wx[k]?.elevation ?? 0) > 0;
+    if (S.layers.waves && !land) {
+      const hgt = WC.sample(g.sea[k], 'wave_height', t).v;
+      if (hgt != null) L.rectangle([[lat - g.dy / 2, lon - g.dx / 2], [lat + g.dy / 2, lon + g.dx / 2]], { pane: 'waves', stroke: false, fillColor: stepColor(WAVE, hgt), fillOpacity: .42, interactive: false }).addTo(lyr.waves);
+    }
+    if (S.layers.currents && !land) {
+      const c = WC.sample(g.sea[k], 'ocean_current_velocity', t).v, cd = WC.sample(g.sea[k], 'ocean_current_direction', t, 'dir').v;
+      if (c != null && cd != null && c / 1.852 >= 0.2) {
+        const sz = Math.round(12 + Math.min(c / 1.852, 3) * 6);
+        L.marker([lat - g.dy * .25, lon + g.dx * .25], { pane: 'currents', keyboard: false, icon: L.divIcon({ className: 'cur', iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2], html: arrowSvg(cd, '#1aa39a', sz, true) }) })
+          .bindTooltip(`Current ${fmt(c / 1.852, 1)} kn setting ${compass(cd)}`, { direction: 'top' }).addTo(lyr.currents);
+      }
+    }
+    if (S.layers.wind) {
+      const kn = WC.sample(g.wx[k], 'wind_speed_10m', t).v, dir = WC.sample(g.wx[k], 'wind_direction_10m', t, 'dir').v;
+      if (kn == null || dir == null) return;
+      const sz = Math.round(16 + Math.min(kn, 40) * .45);
+      L.marker([lat, lon], { pane: 'wind', keyboard: false, icon: L.divIcon({ className: '', iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2], html: arrowSvg(dir, stepColor(WIND, kn), sz) }) })
+        .bindTooltip(`${fmt(kn)} kn from ${compass(dir)}`, { direction: 'top' }).addTo(lyr.wind);
+    }
+  });
+}
+map.on('moveend', scheduleGrid);
+
+// ---------- layers menu, time scrubber, more menu ----------
+for (const input of document.querySelectorAll('[data-layer]')) {
+  input.checked = !!S.layers[input.dataset.layer];
+  input.addEventListener('change', () => {
+    S.layers[input.dataset.layer] = input.checked; store.set('wfl.layers', S.layers);
+    if (['tracks', 'unc'].includes(input.dataset.layer)) renderShips(); else loadGrid(); // redraws from cache or fetches
+  });
+}
+// close any open menu on outside click or Escape
+document.addEventListener('click', e => { for (const m of document.querySelectorAll('details.menu[open]')) if (!m.contains(e.target)) m.open = false; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') for (const m of document.querySelectorAll('details.menu[open]')) m.open = false; });
+
+function setHour(h) {
+  S.hour = h; $('hour').value = h;
+  $('hour-out').textContent = h ? `${when(Date.now() / 1000 + h * 3600)} · +${h} h` : 'Now';
+  drawGrid(); drawCursor();
+}
+$('hour').max = SC.HORIZON_H;
+$('hour').addEventListener('input', e => { stopPlay(); setHour(Number(e.target.value)); });
+let playTimer = null;
+function stopPlay() { clearInterval(playTimer); playTimer = null; $('play').innerHTML = '<svg><use href="#i-play"/></svg>'; $('play').setAttribute('aria-label', 'Play forecast'); }
+$('play').addEventListener('click', () => {
+  if (playTimer) return stopPlay();
+  if (S.hour >= SC.HORIZON_H) setHour(0);
+  $('play').innerHTML = '<svg><use href="#i-pause"/></svg>'; $('play').setAttribute('aria-label', 'Pause forecast');
+  playTimer = setInterval(() => { if (S.hour >= SC.HORIZON_H) return stopPlay(); setHour(S.hour + 3); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1500 : 700);
+});
+$('open-method').addEventListener('click', () => { $('more-menu').open = false; $('method-box').open = true; $('method-box').scrollIntoView({ behavior: 'smooth' }); });
+
+// ---------- CSV export ----------
+$('csv').addEventListener('click', () => {
+  $('more-menu').open = false;
+  const head = ['name', 'operator', 'tech', 'mmsi', 'fix_time_utc', 'fix_age_h', 'lat', 'lon', 'est_lat', 'est_lon', 'est_error_nm', 'sog_kn', 'cog_deg', 'nav_status', 'destination',
+    'wind_kn', 'wind_model_spread_kn', 'wind_from_deg', 'gust_kn', 'wave_m', 'wave_period_s', 'swell_m', 'swell_period_s', 'current_kn', 'visibility_m', 'pressure_hpa', 'pressure_drop_12h_hpa',
+    'max_wind_72h_kn', 'max_wave_72h_m', 'propulsion', 'cargo', 'loa_m', 'hazard_1to5', 'hazard_driver', 'vulnerability_1to5', 'risk_1to25', 'risk_level', 'model_agreement', 'risk_low_confidence', 'uncertainty_1to5', 'uncertainty_level'];
+  const q = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const r2 = v => (v == null ? null : Math.round(v * 100) / 100);
+  const mx = (rows, k) => rows.reduce((m, r) => (r[k] != null && (m == null || r[k] > m) ? r[k] : m), null);
+  const lines = [head.join(',')];
+  for (const f of S.fleet) {
+    const p = S.pos[f.mmsi] || {}, u = S.unc[f.mmsi], rk = S.risk[f.mmsi], d = S.wx[f.mmsi] || {}, rows = d.rows || [], n = rows[0] || {};
+    lines.push([f.name, f.operator, f.tech, f.mmsi, p.time ? new Date(fixTime(p)).toISOString() : '', r2(u?.ageH), p.lat, p.lon, r2(u?.est[0]), r2(u?.est[1]), r2(u?.radiusNm),
+      p.sog, p.cog, p.navStatus, p.destination, n.kn, n.spread, n.dir, n.gust, n.wave, n.per, n.swh, n.swp, n.cur, n.vis, n.pres, d.pressureDrop12h,
+      mx(rows, 'kn'), mx(rows, 'wave'), f.propulsion, f.cargo, f.loa, rk?.H.score, rk?.H.driver, rk?.V.score, rk?.score, rk?.label, rk?.agreement.label, rk ? rk.lowConfidence : null,
+      u ? u.score : 5, u ? u.label : 'No data'].map(q).join(','));
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+  a.download = `wind-fleet-${new Date().toISOString().slice(0, 16).replace(':', '')}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+});
+
+// ---------- boot + refresh loops ----------
+const renderAll = () => { renderStatus(); renderList(); renderDetail(); document.documentElement.style.setProperty('--filters-h', `${document.querySelector('.filters').offsetHeight + 8}px`); };
+async function refreshPositions() {
+  try { await loadPositions(); } catch (e) { $('status').textContent = `Could not load positions (${e.message})`; return false; }
+  scoreAll(); renderAll(); return true;
+}
+(async () => {
+  try { await loadFleet(); } catch { $('status').textContent = 'Could not load fleet list'; return; }
+  if (!(await refreshPositions())) return;
+  const pts = fixed().map(f => S.unc[f.mmsi].est);
+  if (pts.length > 1) map.fitBounds(pts, { padding: [30, 30], maxZoom: 5 });
+  scheduleGrid();
+  await loadWeather(); renderAll();
+  let stamp = S.updatedAt;
+  setInterval(async () => { if (await refreshPositions() && S.updatedAt !== stamp) { stamp = S.updatedAt; await loadWeather(); renderAll(); } }, POS_REFRESH_MS);
+  setInterval(async () => { await loadWeather(); renderAll(); S.grid = null; loadGrid(); }, WX_REFRESH_MS);
+  setInterval(renderStatus, 60e3);
+})();
+}

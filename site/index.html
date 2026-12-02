@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wind Fleet Live</title>
+<meta name="description" content="Live positions of wind-propelled cargo ships with multi-model wind, waves, currents and route risk scores.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="brand">
+    <h1>Wind Fleet Live</h1>
+    <p id="status" class="status">Loading positions…</p>
+  </div>
+  <div class="tools">
+    <div class="scrub" title="Forecast time for the map layers">
+      <button id="play" class="icon" type="button" aria-label="Play forecast"><svg><use href="#i-play"/></svg></button>
+      <input type="range" id="hour" min="0" max="72" step="3" value="0" aria-label="Forecast hour">
+      <output id="hour-out" for="hour">Now</output>
+    </div>
+    <details class="menu" id="layers-menu">
+      <summary class="pill"><svg><use href="#i-layers"/></svg><span>Layers</span></summary>
+      <div class="pop" role="group" aria-label="Map layers">
+        <label class="sw"><input type="checkbox" data-layer="wind" checked><span>Wind field</span><i></i></label>
+        <label class="sw"><input type="checkbox" data-layer="waves" checked><span>Wave height</span><i></i></label>
+        <label class="sw"><input type="checkbox" data-layer="currents"><span>Ocean currents</span><i></i></label>
+        <label class="sw"><input type="checkbox" data-layer="tracks" checked><span>Ship tracks</span><i></i></label>
+        <label class="sw"><input type="checkbox" data-layer="unc" checked><span>Position uncertainty</span><i></i></label>
+        <div class="legend">
+          <span class="lg-title">Wind, kn</span><div class="scale" id="wind-scale"></div>
+          <span class="lg-title">Wave height, m</span><div class="scale" id="wave-scale"></div>
+        </div>
+      </div>
+    </details>
+    <details class="menu" id="more-menu">
+      <summary class="pill icon-only" aria-label="More"><svg><use href="#i-more"/></svg></summary>
+      <div class="pop">
+        <button id="csv" type="button" class="item">Export fleet as CSV</button>
+        <button id="open-method" type="button" class="item">How scores work</button>
+        <p class="fine">Positions: terrestrial AIS via aisstream.io. Weather: Open-Meteo (ECMWF, GFS, ICON; marine models).</p>
+      </div>
+    </details>
+  </div>
+</header>
+<div id="demo" class="demo" hidden>Showing <b>sample positions</b>. Live AIS starts once the repository's <code>AISSTREAM_API_KEY</code> secret is set. Weather data is real.</div>
+
+<main class="layout">
+  <aside class="side">
+    <div class="filters">
+      <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search ship or operator" autocomplete="off"></label>
+      <div class="chips" id="risk-chips" role="group" aria-label="Filter by risk"></div>
+      <div class="chips" id="tech-chips" role="group" aria-label="Filter by wind technology"></div>
+      <div class="row">
+        <div class="seg" id="status-seg" role="group" aria-label="Filter by status">
+          <button type="button" data-v="all" aria-pressed="true">All</button>
+          <button type="button" data-v="underway" aria-pressed="false">Under way</button>
+          <button type="button" data-v="port" aria-pressed="false">In port</button>
+        </div>
+        <label class="sort"><span>Sort</span>
+          <select id="sort">
+            <option value="risk">Risk</option>
+            <option value="wind">Wind</option>
+            <option value="fix">Last fix</option>
+            <option value="name">Name</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <section id="detail" class="detail" hidden></section>
+    <ul id="fleet" class="fleet"></ul>
+    <p id="empty" class="empty" hidden>No ships match these filters.</p>
+    <details class="method" id="method-box"><summary>How risk and uncertainty are scored</summary><div id="method"></div></details>
+  </aside>
+  <div id="map" class="map" role="region" aria-label="Map of fleet positions and weather"></div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="weather-core.js"></script>
+<script src="scoring.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

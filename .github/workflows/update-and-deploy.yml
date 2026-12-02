@@ -1,0 +1,53 @@
+name: Update AIS positions and deploy
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'   # GitHub runs this best-effort; expect 10–20 min in practice
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Collect AIS positions
+        run: node scripts/fetch-ais.mjs
+        env:
+          AISSTREAM_API_KEY: ${{ secrets.AISSTREAM_API_KEY }}
+          LISTEN_SECONDS: 120
+          PREVIOUS_URL: ${{ steps.pages.outputs.base_url }}/data/positions.json
+      - name: Compute route weather (3-model consensus, refreshed every ~3 h)
+        run: node scripts/fetch-weather.mjs
+        env:
+          PREVIOUS_WEATHER_URL: ${{ steps.pages.outputs.base_url }}/data/weather.json
+          WEATHER_MAX_AGE_MIN: 170
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
