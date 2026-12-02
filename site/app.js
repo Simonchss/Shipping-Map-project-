@@ -245,7 +245,7 @@ function shipIcon(f, p) {
     html: `<div class="mk"><svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12.5" fill="none" stroke="${ring}" stroke-width="3"/>${body}</svg><span class="lbl">${esc(f.name)}</span></div>` });
 }
 // Quick card shown when the pointer rests on a ship; built when it opens, so it is always current.
-function hoverCard(f) {
+function hoverCard(f, pinned = false) {
   const p = S.pos[f.mmsi], u = S.unc[f.mmsi], n = S.wx[f.mmsi]?.rows?.[0];
   if (!p || !u) return esc(f.name);
   const status = u.moving ? `${fmt(p.sog, 1)} kn ${compass(p.cog)}` : (p.navStatus || 'Stationary');
@@ -255,12 +255,12 @@ function hoverCard(f) {
     u.moving && n.a != null ? `<span>TWA <b>${esc(fmt(Math.abs(n.a)))}°</b></span>` : '',
   ].join('') : '<span class="mute">weather loading…</span>';
   return `<div class="hc">
-    <div class="hc-h"><b>${esc(f.name)}</b><span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span></div>
+    <div class="hc-h"><b>${esc(f.name)}</b><span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span>${pinned ? '<button type="button" class="hc-x" aria-label="Close quick view">×</button>' : ''}</div>
     <div class="hc-op">${esc(opOf(f).name)} · ${esc(status)}</div>
     ${voyLine(S.voy[f.mmsi])}
     <div class="scores">${badge('risk', S.risk[f.mmsi])}${badge('uncertainty', u)}</div>
     <div class="hc-wx">${wx}</div>
-    <div class="hc-ft">Last fix ${esc(ago(Date.now() - fixTime(p)))}${p.source ? ` · ${esc(p.source)}` : ''}<br><span>Click for details</span></div>
+    <div class="hc-ft">Last fix ${esc(ago(Date.now() - fixTime(p)))}${p.source ? ` · ${esc(p.source)}` : ''}${pinned ? '' : '<br><span>Click for details</span>'}</div>
   </div>`;
 }
 function renderShips(list = visibleShips()) {
@@ -297,9 +297,12 @@ function renderShips(list = visibleShips()) {
         L.circleMarker(u.est, { radius: 4, color: u.color, weight: 1.5, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(`${esc(f.name)}: estimated now (±${esc(fmt(u.radiusNm))} nm)`).addTo(lyr.unc);
       }
     }
-    L.marker([p.lat, p.lon], { icon: shipIcon(f, p), keyboard: false, zIndexOffset: sel ? 1000 : 0 })
-      .bindTooltip(() => hoverCard(f), { direction: 'top', offset: [0, -16], className: 'shipcard', opacity: 1 })
+    const mk = L.marker([p.lat, p.lon], { icon: shipIcon(f, p), keyboard: false, zIndexOffset: sel ? 1000 : 0 })
       .on('click', () => select(f.mmsi)).addTo(lyr.ships);
+    // The selected ship keeps a pinned quick-view card; the others show it on hover.
+    if (sel) L.tooltip({ direction: 'top', offset: [0, -16], className: 'shipcard pinned', opacity: 1, permanent: true, interactive: true })
+      .setLatLng([p.lat, p.lon]).setContent(hoverCard(f, true)).addTo(lyr.ships);
+    else mk.bindTooltip(() => hoverCard(f), { direction: 'top', offset: [0, -16], className: 'shipcard', opacity: 1 });
   }
 }
 
@@ -419,11 +422,16 @@ function drawCursor() {
 }
 function select(mmsi) {
   S.selected = S.selected === mmsi ? null : mmsi;
-  const u = S.unc[mmsi];
-  if (S.selected && u) map.flyTo(u.est, Math.max(map.getZoom(), 5), { duration: .8 });
+  const p = S.pos[mmsi];
+  if (S.selected && p) {
+    // Centre a little north of the ship so the ship and its pinned card above it both stay in view.
+    const z = Math.max(map.getZoom(), 5);
+    map.flyTo(map.unproject(map.project([p.lat, p.lon], z).subtract([0, 110]), z), z, { duration: .8 });
+  }
   renderList(); renderDetail();
   if (S.selected) $('detail').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
+$('map').addEventListener('click', e => { if (e.target.closest('.hc-x')) { e.stopPropagation(); select(S.selected); } });
 $('fleet').addEventListener('click', e => { const li = e.target.closest('.ship'); if (li) select(Number(li.dataset.m)); });
 $('fleet').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const li = e.target.closest('.ship'); if (li) { e.preventDefault(); select(Number(li.dataset.m)); } } });
 $('detail').addEventListener('click', e => {

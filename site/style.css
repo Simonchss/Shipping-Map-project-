@@ -202,3 +202,9 @@ details[open]>.pill{background:var(--chip-on);color:var(--chip-on-ink);border-co
 .hc-wx span{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
 .hc-ft{color:var(--mute);font-size:11.5px;border-top:1px solid var(--line);padding-top:5px;margin-top:3px}
 .hc-ft span{color:var(--sel)}
+.leaflet-tooltip.shipcard.pinned{border-color:var(--sel);box-shadow:0 0 0 2px color-mix(in srgb,var(--sel) 25%,transparent),var(--shadow);pointer-events:auto}
+.leaflet-tooltip-top.shipcard.pinned::before{border-top-color:var(--sel)}
+.pinned .hc{width:230px;padding:8px 10px;gap:3px;font-size:12.5px}
+.pinned .hc-h b{font-size:15px}
+.hc-x{margin-left:auto;border:0;background:none;color:var(--mute);font-size:18px;line-height:1;cursor:pointer;padding:0 2px}
+.hc-x:hover{color:var(--ink)}
