@@ -30,7 +30,7 @@
     "GP-SAINT-LOUIS": { "name": "Saint-Louis (Marie-Galante)", "country": "Guadeloupe (France)", "lat": 15.96, "lon": -61.32, "aliases": ["SAINT LOUIS", "ST LOUIS"] },
     "SNXLS": { "name": "Saint-Louis", "country": "Senegal", "lat": 16.03, "lon": -16.5, "aliases": ["SAINT LOUIS", "ST LOUIS"] },
     "MQFDF": { "name": "Fort-de-France", "country": "Martinique (France)", "lat": 14.6, "lon": -61.07, "aliases": ["FORT DE FRANCE"] },
-    "REPDG": { "name": "Port Réunion (Pointe des Galets)", "country": "Réunion (France)", "lat": -20.93, "lon": 55.29, "aliases": ["PORT REUNION", "LE PORT"] },
+    "REPDG": { "name": "Port Réunion (Pointe des Galets)", "country": "Réunion (France)", "lat": -20.93, "lon": 55.29, "aliases": ["PORT REUNION", "LE PORT", "RELPT", "RE LPT"] },
     "GFQKR": { "name": "Kourou (Pariacabo)", "country": "French Guiana (France)", "lat": 5.17, "lon": -52.65, "aliases": ["KOUROU", "PARIACABO"] },
     "GFDDC": { "name": "Dégrad des Cannes", "country": "French Guiana (France)", "lat": 4.86, "lon": -52.27, "aliases": ["DEGRAD DES CANNES"] },
     "PMFSP": { "name": "Saint-Pierre", "country": "Saint-Pierre-et-Miquelon (France)", "lat": 46.78, "lon": -56.17, "aliases": ["SAINT PIERRE", "ST PIERRE"] },
