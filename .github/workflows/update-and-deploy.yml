@@ -38,7 +38,7 @@ jobs:
         run: node scripts/fetch-weather.mjs
         env:
           PREVIOUS_WEATHER_URL: ${{ steps.pages.outputs.base_url }}/data/weather.json
-          WEATHER_MAX_AGE_MIN: 170
+          WEATHER_MAX_AGE_MIN: 340
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

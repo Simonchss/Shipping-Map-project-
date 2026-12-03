@@ -146,7 +146,9 @@ async function openWatersRest() {
 async function digitraffic() {
   const base = 'https://meri.digitraffic.fi/api/ais/v1';
   const headers = { 'Digitraffic-User': UA, 'Accept-Encoding': 'gzip' };
-  for (const f of fleet) {
+  // Fintraffic only covers the Baltic: ask about ships last seen there (or with no fix yet), not the whole fleet.
+  const baltic = f => { const s = ships[f.mmsi]; return !s || s.lat == null || (s.lat > 53 && s.lat < 66.5 && s.lon > 9 && s.lon < 31); };
+  for (const f of fleet.filter(baltic)) {
     try {
       const r = await fetch(`${base}/locations?mmsi=${f.mmsi}`, { headers });
       if (!r.ok) continue;

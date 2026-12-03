@@ -1,48 +1,501 @@
 {
-  "_comment": "Operators of the tracked ships. Each ship in fleet.json points here with operatorId. 'services' list the lines each operator runs, as port codes from ports.json. Keep 'sources' for any fact taken from the web, and 'asOf' for when it was checked.",
-  "asOf": "2026-12-02",
-  "operators": [
+ "_comment": "Operators of the tracked ships. Each ship in fleet.json points here with operatorId. 'services' list the lines each operator runs, as port codes from ports.json. Keep 'sources' for any fact taken from the web, and 'asOf' for when it was checked.",
+ "asOf": "2026-12-02",
+ "operators": [
+  {
+   "id": "newtowt",
+   "name": "NEWTOWT (TOWT)",
+   "country": "France",
+   "kind": "Sailing cargo line",
+   "website": "https://www.towt.eu",
+   "tracker": "https://my.towt.eu/fleet",
+   "schedule": "https://my.towt.eu/routes",
+   "services": [
     {
-      "id": "newtowt", "name": "NEWTOWT (TOWT)", "country": "France", "kind": "Sailing cargo line",
-      "website": "https://www.towt.eu", "tracker": "https://my.towt.eu/fleet", "schedule": "https://my.towt.eu/routes",
-      "services": [
-        { "name": "Europe ⇄ Brazil regular line", "ports": ["FRLEH", "FRFEC", "BRSSO"] },
-        { "name": "French overseas crossings", "ports": ["FRFEC", "GPPTP", "REPDG"] }
-      ],
-      "note": "TOWT was placed in judicial liquidation in April 2026; its business was taken over by NEWTOWT (July 2026), which took delivery of Atlantis in summer 2026.",
-      "sources": ["https://my.towt.eu/?lang=en", "https://www.wfw.com/press/wfw-advises-cic-led-syndicate-on-newtowt-takeover-of-towt/?l=en", "https://marinelink.com/news/piriou-delivers-third-windpowered-cargo-542604"]
+     "name": "Europe ⇄ Brazil regular line",
+     "ports": [
+      "FRLEH",
+      "FRFEC",
+      "BRSSO"
+     ]
     },
     {
-      "id": "grain-de-sail", "name": "Grain de Sail", "country": "France", "kind": "Sailing cargo schooners",
-      "website": "https://www.graindesail.com",
-      "services": [{ "name": "Saint-Malo ⇄ Americas and Caribbean (from AIS destinations)", "ports": ["FRSML"] }]
-    },
+     "name": "French overseas crossings",
+     "ports": [
+      "FRFEC",
+      "GPPTP",
+      "REPDG"
+     ]
+    }
+   ],
+   "note": "TOWT was placed in judicial liquidation in April 2026; its business was taken over by NEWTOWT (July 2026), which took delivery of Atlantis in summer 2026.",
+   "sources": [
+    "https://my.towt.eu/?lang=en",
+    "https://www.wfw.com/press/wfw-advises-cic-led-syndicate-on-newtowt-takeover-of-towt/?l=en",
+    "https://marinelink.com/news/piriou-delivers-third-windpowered-cargo-542604"
+   ]
+  },
+  {
+   "id": "grain-de-sail",
+   "name": "Grain de Sail",
+   "country": "France",
+   "kind": "Sailing cargo schooners",
+   "website": "https://www.graindesail.com",
+   "services": [
     {
-      "id": "neoline", "name": "Neoline (with CMA CGM)", "country": "France", "kind": "Sail-powered ro-ro line",
-      "website": "https://www.neoline.eu",
-      "services": [{ "name": "North Atlantic line, 5–6 week rotation", "ports": ["BEZEE", "FRMTX", "PMFSP", "USBAL", "CAHAL"] }],
-      "note": "Zeebrugge joined the rotation in September 2026; CMA CGM sells space on the line.",
-      "sources": ["https://shipandbunker.com/news/world/552862-wind-powered-ro-ro-neoliner-origin-adds-zeebrugge-to-transatlantic-service", "https://www.marinelink.com/amp/news/cma-cgm-partners-neoline-537336"]
-    },
+     "name": "Saint-Malo ⇄ Americas and Caribbean (from AIS destinations)",
+     "ports": [
+      "FRSML"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "neoline",
+   "name": "Neoline (with CMA CGM)",
+   "country": "France",
+   "kind": "Sail-powered ro-ro line",
+   "website": "https://www.neoline.eu",
+   "services": [
     {
-      "id": "alizes", "name": "Alizés (Jifmar & Zéphyr & Borée)", "country": "France", "kind": "Wing-sail ro-ro, space logistics",
-      "services": [{ "name": "Ariane 6 components: European ports ⇄ Kourou", "ports": ["GFQKR"] }],
-      "note": "Joint venture of Jifmar Offshore Services and Zéphyr & Borée; Jifmar is the shipowner.",
-      "sources": ["https://oceanwings.com/news/canopee-spreads-her-wings", "https://www.vplp.fr/en/?p=20194"]
-    },
-    { "id": "enercon", "name": "Enercon", "country": "Germany", "kind": "Wind turbine maker (own ship)", "website": "https://www.enercon.de",
-      "services": [{ "name": "Wind turbine components and project cargo", "ports": ["DEEME"] }] },
-    { "id": "scandlines", "name": "Scandlines", "country": "Denmark / Germany", "kind": "Ferry operator", "website": "https://www.scandlines.com",
-      "services": [{ "name": "Rostock ⇄ Gedser ferry", "ports": ["DERSK", "DKGED"] }] },
-    { "id": "viking-line", "name": "Viking Line", "country": "Finland", "kind": "Ferry operator", "website": "https://www.vikingline.com",
-      "services": [{ "name": "Turku ⇄ Åland ⇄ Stockholm", "ports": ["FITKU", "FIMHQ", "FILAN", "SESTO"] }] },
-    { "id": "sea-cargo", "name": "Sea-Cargo", "country": "Norway", "kind": "Ro-ro / lo-lo short-sea", "website": "https://www.sea-cargo.no",
-      "services": [{ "name": "Norway ⇄ North Sea ports", "ports": ["RISAVIKA", "NOBGO"] }] },
-    { "id": "oldendorff", "name": "Oldendorff Carriers", "country": "Germany", "kind": "Dry bulk", "website": "https://www.oldendorff.com",
-      "services": [{ "name": "Tramp dry bulk, worldwide", "ports": [] }] },
-    { "id": "pan-ocean", "name": "Pan Ocean (for Vale)", "country": "South Korea", "kind": "Iron ore carriers", "website": "https://www.panocean.com",
-      "services": [{ "name": "Iron ore Brazil ⇄ China", "ports": ["BRTUB", "CNCFD"] }] },
-    { "id": "berge-bulk", "name": "Berge Bulk", "country": "Singapore", "kind": "Dry bulk", "website": "https://www.bergebulk.com",
-      "services": [{ "name": "Iron ore Brazil ⇄ Asia", "ports": ["BRPMA"] }] }
-  ]
+     "name": "North Atlantic line, 5–6 week rotation",
+     "ports": [
+      "BEZEE",
+      "FRMTX",
+      "PMFSP",
+      "USBAL",
+      "CAHAL"
+     ]
+    }
+   ],
+   "note": "Zeebrugge joined the rotation in September 2026; CMA CGM sells space on the line.",
+   "sources": [
+    "https://shipandbunker.com/news/world/552862-wind-powered-ro-ro-neoliner-origin-adds-zeebrugge-to-transatlantic-service",
+    "https://www.marinelink.com/amp/news/cma-cgm-partners-neoline-537336"
+   ]
+  },
+  {
+   "id": "alizes",
+   "name": "Alizés (Jifmar & Zéphyr & Borée)",
+   "country": "France",
+   "kind": "Wing-sail ro-ro, space logistics",
+   "services": [
+    {
+     "name": "Ariane 6 components: European ports ⇄ Kourou",
+     "ports": [
+      "GFQKR"
+     ]
+    }
+   ],
+   "note": "Joint venture of Jifmar Offshore Services and Zéphyr & Borée; Jifmar is the shipowner.",
+   "sources": [
+    "https://oceanwings.com/news/canopee-spreads-her-wings",
+    "https://www.vplp.fr/en/?p=20194"
+   ]
+  },
+  {
+   "id": "enercon",
+   "name": "Enercon",
+   "country": "Germany",
+   "kind": "Wind turbine maker (own ship)",
+   "website": "https://www.enercon.de",
+   "services": [
+    {
+     "name": "Wind turbine components and project cargo",
+     "ports": [
+      "DEEME"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "scandlines",
+   "name": "Scandlines",
+   "country": "Denmark / Germany",
+   "kind": "Ferry operator",
+   "website": "https://www.scandlines.com",
+   "services": [
+    {
+     "name": "Rostock ⇄ Gedser ferry",
+     "ports": [
+      "DERSK",
+      "DKGED"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "viking-line",
+   "name": "Viking Line",
+   "country": "Finland",
+   "kind": "Ferry operator",
+   "website": "https://www.vikingline.com",
+   "services": [
+    {
+     "name": "Turku ⇄ Åland ⇄ Stockholm",
+     "ports": [
+      "FITKU",
+      "FIMHQ",
+      "FILAN",
+      "SESTO"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sea-cargo",
+   "name": "Sea-Cargo",
+   "country": "Norway",
+   "kind": "Ro-ro / lo-lo short-sea",
+   "website": "https://www.sea-cargo.no",
+   "services": [
+    {
+     "name": "Norway ⇄ North Sea ports",
+     "ports": [
+      "RISAVIKA",
+      "NOBGO"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "oldendorff",
+   "name": "Oldendorff Carriers",
+   "country": "Germany",
+   "kind": "Dry bulk",
+   "website": "https://www.oldendorff.com",
+   "services": [
+    {
+     "name": "Tramp dry bulk, worldwide",
+     "ports": []
+    }
+   ]
+  },
+  {
+   "id": "pan-ocean",
+   "name": "Pan Ocean (for Vale)",
+   "country": "South Korea",
+   "kind": "Iron ore carriers",
+   "website": "https://www.panocean.com",
+   "services": [
+    {
+     "name": "Iron ore Brazil ⇄ China",
+     "ports": [
+      "BRTUB",
+      "CNCFD"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "berge-bulk",
+   "name": "Berge Bulk",
+   "country": "Singapore",
+   "kind": "Dry bulk",
+   "website": "https://www.bergebulk.com",
+   "services": [
+    {
+     "name": "Iron ore Brazil ⇄ Asia",
+     "ports": [
+      "BRPMA"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "yara",
+   "name": "Yara International",
+   "country": "Norway",
+   "kind": "Fertiliser producer; battery-electric container feeder",
+   "website": "https://www.yara.com",
+   "sources": [
+    "https://www.yara.com/corporate-releases/yara-to-start-operating-the-worlds-first-fully-emission-free-container-ship/"
+   ]
+  },
+  {
+   "id": "asko",
+   "name": "ASKO Maritime (operated by Massterly)",
+   "country": "Norway",
+   "kind": "Battery-electric ro-ro across the Oslofjord",
+   "website": "https://asko.no",
+   "sources": [
+    "https://www.marinelog.com/technology/asko-maritime-christens-first-two-sea-drone-autonomous-freight-ferries/"
+   ]
+  },
+  {
+   "id": "zes",
+   "name": "Zero Emission Services (ZES)",
+   "country": "Netherlands",
+   "kind": "Swappable battery containers for inland shipping",
+   "website": "https://zeroemissionservices.nl/en/",
+   "sources": [
+    "https://www.electrive.com/2021/09/08/first-inland-vessel-fitted-with-zes-battery-containers-hits-the-water"
+   ]
+  },
+  {
+   "id": "nedcargo",
+   "name": "Nedcargo / Inland Terminals Group",
+   "country": "Netherlands",
+   "kind": "Inland container shipping on ZES batteries",
+   "website": "https://www.nedcargo.com",
+   "sources": [
+    "https://zeroemissionservices.nl/en/itg-zes-and-nedcargo-drive-emission-free-inland-shipping/"
+   ]
+  },
+  {
+   "id": "asahi-tanker",
+   "name": "Asahi Tanker",
+   "country": "Japan",
+   "kind": "Battery-electric bunker tankers",
+   "website": "https://www.asahi-tanker.com",
+   "sources": [
+    "https://electronsx.com/marine-vessel.php?ID=29"
+   ]
+  },
+  {
+   "id": "uecc",
+   "name": "UECC (United European Car Carriers)",
+   "country": "Norway",
+   "kind": "Short-sea ro-ro; LNG battery-hybrid car carriers",
+   "website": "https://uecc.com",
+   "sources": [
+    "https://maritime-executive.com/article/world-s-first-dual-fuel-lng-battery-hybrid-pctc-delivered-to-uecc",
+    "https://www.marinelink.com/news/maritime/shortsea"
+   ]
+  },
+  {
+   "id": "atobatc",
+   "name": "AtoB@C Shipping (ESL Shipping)",
+   "country": "Sweden / Finland",
+   "kind": "Plug-in battery-hybrid Green Coasters",
+   "website": "https://www.atobatc.se/green-coaster",
+   "sources": [
+    "https://www.atobatc.se/fleet/electramar",
+    "https://www.hellenicshippingnews.com/?p=1147333"
+   ]
+  },
+  {
+   "id": "baltic-shipping",
+   "name": "Baltic Shipping Company",
+   "country": "Denmark",
+   "kind": "Battery-hybrid, wind-assisted coasters",
+   "sources": [
+    "https://bunkermarket.com/baltic-shipping-new-wind-assisted-hybrid-vessels/"
+   ]
+  },
+  {
+   "id": "rostein",
+   "name": "Rostein",
+   "country": "Norway",
+   "kind": "Battery-hybrid wellboats (live fish carriers)",
+   "website": "https://www.rostein.no",
+   "sources": [
+    "https://www.motorship.com/news/battery-hybrids-full-electric-vessels/norwegian-hybrid-live-fish-carrier/"
+   ]
+  },
+  {
+   "id": "crowley",
+   "name": "Crowley",
+   "country": "United States",
+   "kind": "Battery-electric harbour towage",
+   "website": "https://www.crowley.com",
+   "sources": [
+    "https://www.crowley.com/news-and-media/press-releases/ewolf-electric-tug/"
+   ]
+  },
+  {
+   "id": "ports-of-auckland",
+   "name": "Ports of Auckland",
+   "country": "New Zealand",
+   "kind": "Battery-electric harbour towage",
+   "website": "https://www.poal.co.nz",
+   "sources": [
+    "https://transportpolicymatters.org/2024/02/22/e-tug-boats-go-to-sea/"
+   ]
+  },
+  {
+   "id": "haisea",
+   "name": "HaiSea Marine (Haisla Nation and Seaspan)",
+   "country": "Canada",
+   "kind": "Battery-electric harbour tugs for LNG Canada",
+   "website": "https://www.haiseamarine.com",
+   "sources": [
+    "https://www.maritime-executive.com/article/third-sanmar-built-battery-electric-tug-delivered-to-haisea-marine"
+   ]
+  },
+  {
+   "id": "port-antwerp-bruges",
+   "name": "Port of Antwerp-Bruges",
+   "country": "Belgium",
+   "kind": "Battery-electric harbour tug",
+   "website": "https://www.portofantwerpbruges.com",
+   "sources": [
+    "https://www.ajot.com/news/damen-rsd-e-tugs-2513-bu-tinah-and-volta-1-shortlisted-for-its-tug-of-the-year-award"
+   ]
+  },
+  {
+   "id": "safeen",
+   "name": "SAFEEN Group (AD Ports)",
+   "country": "United Arab Emirates",
+   "kind": "Battery-electric harbour tug",
+   "website": "https://www.adportsgroup.com",
+   "sources": [
+    "https://www.seatrade-maritime.com/terminals/damen-built-electric-tug-sets-bollard-pull-record"
+   ]
+  },
+  {
+   "id": "paxocean",
+   "name": "PaxOcean",
+   "country": "Singapore",
+   "kind": "Battery-electric harbour supply vessel",
+   "website": "https://www.paxocean.com",
+   "sources": [
+    "https://www.manifoldtimes.com/news/equinor-plans-to-charter-more-hybrid-and-cold-ironing-enabled-vessels/"
+   ]
+  },
+  {
+   "id": "shenzhen-port",
+   "name": "Shenzhen port towage",
+   "country": "China",
+   "kind": "Battery-electric harbour tug",
+   "sources": [
+    "https://electronsx.com/marine-vessel.php?ID=39"
+   ]
+  },
+  {
+   "id": "svitzer",
+   "name": "Svitzer",
+   "country": "Denmark",
+   "kind": "Towage; battery-hybrid and battery-methanol tugs",
+   "website": "https://www.svitzer.com",
+   "sources": [
+    "https://www.rivieramm.com/news-content-hub/news-content-hub/svitzer-invests-in-electric-methanol-and-transverse-tugs-86240",
+    "https://www.rivieramm.com/news-content-hub/svitzer-upgrades-batteries-on-hybrid-propulsion-tug-fleet-86676",
+    "https://www.rivieramm.com/news-content-hub/market-overview-tugboat-construction-bolsters-engine-thruster-innovation-90136"
+   ]
+  },
+  {
+   "id": "foss",
+   "name": "Foss Maritime",
+   "country": "United States",
+   "kind": "Towage; battery-hybrid tugs",
+   "website": "https://www.foss.com",
+   "sources": [
+    "https://lionrockmaritime.com/tugboat-news/hybrid-propulsion-tugboats"
+   ]
+  },
+  {
+   "id": "eidesvik",
+   "name": "Eidesvik",
+   "country": "Norway",
+   "kind": "Offshore vessels; 11 of 13 battery-hybrid",
+   "website": "https://eidesvik.no",
+   "sources": [
+    "https://eidesvik.no/?p=289",
+    "https://www.rivieramm.com/news-content-hub/battery-hybrid-propulsion-conversions-pay-off-58544"
+   ]
+  },
+  {
+   "id": "ugland",
+   "name": "Ugland Supplier",
+   "country": "Norway",
+   "kind": "Battery-hybrid platform supply vessel",
+   "sources": [
+    "https://www.rivieramm.com/news-content-hub/biofuel-batteries-and-behaviour-steppingstones-on-the-path-to-decarbonisation-71105"
+   ]
+  },
+  {
+   "id": "mokster",
+   "name": "Simon Møkster Shipping",
+   "country": "Norway",
+   "kind": "Battery-hybrid platform supply vessels",
+   "website": "https://www.mokster.no",
+   "sources": [
+    "https://www.equinor.com/news/20221014-equinor-awarding-contracts-for-platform-supply-vessels",
+    "https://rivieramm.com/news-content-hub/news-content-hub/hybrids-grow-at-sea-norwegian-osv-owners-lean-into-batteries-82404"
+   ]
+  },
+  {
+   "id": "rem",
+   "name": "Rem Offshore",
+   "country": "Norway",
+   "kind": "Battery-hybrid subsea vessels",
+   "website": "https://www.remoffshore.no",
+   "sources": [
+    "https://rivieramm.com/news-content-hub/news-content-hub/hybrids-grow-at-sea-norwegian-osv-owners-lean-into-batteries-82404"
+   ]
+  },
+  {
+   "id": "island-offshore",
+   "name": "Island Offshore",
+   "country": "Norway",
+   "kind": "Battery-hybrid platform supply vessels",
+   "website": "https://www.islandoffshore.com",
+   "sources": [
+    "https://www.marinelog.com/offshore/video-island-offshore-to-convert-three-psvs-to-battery-hybrid-operation/"
+   ]
+  },
+  {
+   "id": "skansi",
+   "name": "Skansi Offshore",
+   "country": "Faroe Islands",
+   "kind": "Battery-hybrid platform supply vessel",
+   "website": "https://www.skansi.fo",
+   "sources": [
+    "https://www.equinor.com/news/20221014-equinor-awarding-contracts-for-platform-supply-vessels"
+   ]
+  },
+  {
+   "id": "havila",
+   "name": "Havila Shipping",
+   "country": "Norway",
+   "kind": "Battery-hybrid platform supply vessels",
+   "website": "https://www.havila.no",
+   "sources": [
+    "https://www.bunkerindex.com/articles/article.php?a=19584"
+   ]
+  },
+  {
+   "id": "harvey-gulf",
+   "name": "Harvey Gulf International Marine",
+   "country": "United States",
+   "kind": "LNG battery-hybrid offshore vessels, Gulf of Mexico",
+   "website": "https://www.harveygulf.com",
+   "sources": [
+    "https://bw-group.com/newsroom/articles/2021/01/corvus-energy-receives-ess-order-from-wartsila-for-four-harvey-gulf-osvs/",
+    "https://www.motorship.com/news/battery-hybrids-full-electric-vessels/harvey-gulf-pushes-ahead-with-battery-retrofits/"
+   ]
+  },
+  {
+   "id": "solstad",
+   "name": "Solstad Offshore",
+   "country": "Norway",
+   "kind": "Offshore vessels; battery-hybrid retrofits",
+   "website": "https://www.solstad.com",
+   "sources": [
+    "https://maritime-executive.com/features/battery-hybrid-projects-puts-solstad-offshore-on-path-towards-net-zero"
+   ]
+  },
+  {
+   "id": "siem",
+   "name": "Siem Offshore",
+   "country": "Norway",
+   "kind": "LNG battery-hybrid platform supply vessels",
+   "website": "https://www.siemoffshore.com",
+   "sources": [
+    "https://www.offshore-energy.biz/siem-offshore-upgrades-psv-with-hybrid-battery-package/",
+    "https://www.marinelog.com/offshore/siem-offshore-orders-battery-packs-for-3-more-vessels/"
+   ]
+  },
+  {
+   "id": "olympic",
+   "name": "Olympic Subsea",
+   "country": "Norway",
+   "kind": "Battery-hybrid subsea vessel",
+   "website": "https://www.olympic.no",
+   "sources": [
+    "https://www.rivieramm.com/news-content-hub/hybrid-battery-osvs-underpin-oil-companyrsquos-low-carbon-commitment-64198"
+   ]
+  }
+ ]
 }

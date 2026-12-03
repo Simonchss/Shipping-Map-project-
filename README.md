@@ -2,7 +2,7 @@
 
 **Live site:** https://simonchss.github.io/Shipping-Map-project-/
 
-A public, live map of 16 wind-powered merchant ships (sailing cargo ships, wing-sail and rotor-sail vessels). It shows AIS positions, a 72-hour three-model weather forecast along each ship's route, wind, wave and current layers on the map, and a transparent **risk** and **position-uncertainty** score for every vessel.
+A public, live map of 83 low-emission ships: 16 wind-powered merchant ships (sailing cargo ships, wing-sail and rotor-sail vessels) plus 67 battery-electric and battery-hybrid cargo ships and service vessels (tugs, offshore supply vessels). It shows AIS positions, a 72-hour three-model weather forecast along each ship's route, wind, wave and current layers on the map, and a transparent **risk** and **position-uncertainty** score for every vessel.
 
 Free to run: GitHub Pages hosts it, GitHub Actions updates it, Open Waters AIS and Fintraffic Digitraffic supply AIS (no keys needed), and Open-Meteo supplies weather. There's no server to maintain.
 
@@ -13,15 +13,15 @@ GitHub Actions (every ~10 min)                          Visitor's browser
  ├─ scripts/fetch-ais.mjs                                ├─ data/fleet.json, positions.json, weather.json
  │   Open Waters stream (120 s) + Fintraffic REST         ├─ scores risk + uncertainty (scoring.js)
  │   merges with the last deployed positions.json        ├─ map layers for the visible area: wind,
- ├─ scripts/fetch-weather.mjs (every ~3 h)               │   waves, currents (Open-Meteo, 0–72 h scrubber)
- │   72 h route forecast per ship: ECMWF + GFS + ICON     └─ falls back to computing route weather itself
- │   consensus, sea state, currents, visibility             if weather.json is missing or > 6 h old
+ ├─ scripts/fetch-weather.mjs                            │   waves, currents (Open-Meteo, 0–72 h scrubber)
+ │   72 h route forecast per ship: ECMWF + GFS + ICON     └─ fetches weather itself for any ship missing
+ │   consensus; full ~6 h, moved ships every run            from weather.json or moved > 1.5° since
  └─ deploys site/ to GitHub Pages
 ```
 
 - **Secrets stay secret.** The aisstream API key lives in a repository secret and never reaches the browser.
 - **No data commits.** Positions and weather carry over between runs by reading the currently deployed files, so the repo history isn't flooded.
-- **One shared forecast.** Route weather is computed once every 3 h and shared by all visitors. That keeps the site well inside Open-Meteo's free limits. The global models only update every 6 h anyway.
+- **One shared forecast.** Route weather is computed in full about every 6 h (the global models only update that often) and shared by all visitors. In between, only ships that have moved are recomputed, and ships in the same port share one forecast point. That keeps 83 ships inside Open-Meteo's free limits.
 
 ## Set up
 
@@ -56,12 +56,14 @@ Four data files in `site/data/` drive everything; edit them and push.
 
 | File | What it holds |
 |---|---|
-| `fleet.json` | Each ship: `mmsi`, `name`, `operatorId`, `loa`, `tech` (`sail`/`wing`/`rotor`), `propulsion`, `cargo`, `serviceSpeed` (kn, used for ETAs when a ship reports no speed) |
+| `fleet.json` | Each ship: `mmsi`, `name`, `operatorId`, `loa`, `tech` (`sail`/`wing`/`rotor`/`electric`/`hybrid`), `propulsion`, `cargo`, `serviceSpeed` (kn, used for ETAs when a ship reports no speed) |
 | `operators.json` | Each operator: website, live tracker and schedule links, the lines it runs (as port codes), status notes, and the sources those facts came from |
 | `voyages.json` | Crossings published by operators (from, to, departure, arrival, link). A crossing under way overrides the AIS destination; the next one is shown as "Next scheduled". Currently seeded from the NEWTOWT schedule at <https://my.towt.eu/routes> |
 | `ports.json` | Port gazetteer for decoding AIS destinations: UN/LOCODE, name, country, position and the aliases ships actually type |
 
-Current fleet: 16 ships from 11 operators.
+Current fleet: 83 ships from 40 operators.
+
+**Wind-powered (16)**
 - **NEWTOWT (TOWT):** Anemos, Artemis, Atlantis, Atlas
 - **Grain de Sail:** Grain de Sail and Grain de Sail II
 - **Neoline:** Neoliner Origin
@@ -73,6 +75,15 @@ Current fleet: 16 ships from 11 operators.
 - **Oldendorff:** Chinook Oldendorff
 - **Pan Ocean / Vale:** Sea Zhoushan
 - **Berge Bulk:** Berge Neblina
+
+**Battery-electric and battery-hybrid (67).** Every ship's battery installation is backed by an operator or trade-press source (listed per operator in `operators.json`), and every MMSI was matched by name, flag, type and length (IMO where available) against Open Waters AIS.
+- **Battery-electric cargo:** Yara Birkeland; ASKO's Marit and Therese; inland container barges Alphenaar and Den Bosch Max Groen (ZES swappable batteries); Asahi bunker tanker
+- **Battery-hybrid cargo:** UECC Auto Advance, Auto Achieve, Auto Aspire; AtoB@C's 12 Green Coasters (Electramar class); Baltic Iron and Baltic Timber; wellboat Ro Vision
+- **Battery-electric tugs and harbour craft:** eWolf, Sparky, HaiSea Wamis, HaiSea Wee'git, HaiSea Brave, Volta 1, Bu Tinah, Shen Gang Dian Tuo 1, supply vessel Voltai
+- **Battery-hybrid tugs:** Svitzer Ingrid, Balder, Boodie, Euro, Perentie; Foss's Carolyn Dorothy
+- **Battery-hybrid offshore vessels (28):** Eidesvik (8), Harvey Gulf (6), Siem (3), Havila (2), Island Offshore (2), Simon Møkster (2), Ugland, Rem, Skansi, Solstad, Olympic
+
+Not on the map yet: ships that Open Waters has never heard (mostly in China, such as COSCO's Green Water 01/02 and Ningyuan Dian Kun), and ships whose battery fit couldn't be confirmed from a public source. To add a ship, append it to `fleet.json` (and its operator to `operators.json`) and push.
 
 ### How destinations work
 
@@ -97,7 +108,8 @@ Operator schedules change. Check each operator's schedule link (in `operators.js
 
 - **Layers menu:** wind field, wave height, ocean currents, ship tracks and position-uncertainty circles, plus the colour legends. Your choices are remembered.
 - **Time scrubber / play:** steps the map layers through the next 72 h. For the selected ship, a red marker shows where it will be at that time.
-- **Fleet rail:** search, filter by risk level, rig type and status (under way / in port), and sort by risk, wind, last fix or name.
+- **Fleet rail:** search, filter by risk level, propulsion type (sails, wing, rotor, battery-electric, battery-hybrid) and status (under way / in port), and sort by risk, wind, last fix or name.
+- **Ship labels:** when more than 25 ships are shown, names appear from zoom level 6; hover any marker for its card.
 - **Hover card:** point at a ship to see a quick summary: operator, speed, destination and ETA, risk and uncertainty, wind, sea and wind angle, and the age of the last fix.
 - **Quick-view card:** click a ship (on the map or in the list) to pin that summary above it. The map centres so the ship and card are both visible while the full detail opens in the sidebar. Close with ×, the detail close button, or by clicking the ship again.
 - **Ship detail:** conditions now, the risk and uncertainty breakdowns, and the 72 h forecast table along the route.
@@ -129,15 +141,15 @@ All thresholds and weights are in `site/scoring.js`. The site's "How scores work
 | Wind | max(sustained, 0.75 × gust), kn; one step lower when berthed | 17 / 22 / 28 / 41 (Beaufort 5, 6, 7, 9) |
 | Sea state | significant wave height scaled to hull length; **+1 when seas are steep** (height ÷ wavelength ≥ 1/25); not scored when berthed | small (< 60 m) 1.5 / 2.5 / 3.5 / 5 m · medium (60–120 m) 2 / 3 / 4.5 / 6 m · large (> 120 m) 2.5 / 4 / 5.5 / 7 m |
 | Visibility | minimum along the route | below 2 nm / 1 nm / 0.5 nm / 200 m |
-| Sailing conditions | share of hours with head wind (< 45° off the bow, ≥ 15 kn) or calm (< 6 kn) | 15 / 30 / 50 / 75 %; capped at 5 sail-primary, 3 hybrid, 2 wind-assisted |
+| Sailing conditions | share of hours with head wind (< 45° off the bow, ≥ 15 kn) or calm (< 6 kn) | 15 / 30 / 50 / 75 %; capped at 5 sail-primary, 3 sail + engine hybrid, 2 wind-assisted; not scored for battery ships |
 
 **Ship vulnerability** is a weighted mean:
 
 | Factor | Weight | Scores |
 |---|---|---|
 | Size (LOA) | 40 % | < 30 m = 5 · 30–60 = 4 · 60–100 = 3 · 100–150 = 2 · ≥ 150 = 1 |
-| Propulsion | 30 % | sail-primary = 4 · hybrid = 3 · wind-assisted (incl. rotor and wing ships) = 2 |
-| Cargo | 30 % | bulk = 2 · palletised general = 2 · ro-ro = 3 · passengers = 4 · high-value project = 5 · deck = 5 |
+| Propulsion | 30 % | sail-primary = 4 · sail + engine hybrid = 3 · battery-electric = 3 · wind-assisted (incl. rotor and wing ships) = 2 · battery-hybrid = 2 |
+| Cargo | 30 % | no cargo (tugs) = 1 · bulk = 2 · palletised general = 2 · ro-ro = 3 · containers = 3 · liquid (tanker) = 3 · live fish = 3 · passengers = 4 · offshore supply = 4 · high-value project = 5 · deck = 5 |
 
 **Position uncertainty (1–5)** is a weighted mean of:
 - **Fix age (60 %):** thresholds 1 / 6 / 24 / 72 h, capped at 2 when berthed.

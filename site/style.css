@@ -91,7 +91,7 @@ details[open]>.pill{background:var(--chip-on);color:var(--chip-on-ink);border-co
 .nm{font-weight:600;font-size:15.5px}
 .tech{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--chip);color:var(--mute);white-space:nowrap}
 .ship:hover .tech,.ship.sel .tech{background:var(--panel)}
-.tech.t-rotor{color:light-dark(#7a4b00,#f2c84b)}.tech.t-wing{color:light-dark(#1d6b8a,#9fd3e6)}.tech.t-sail{color:light-dark(#2a7a5a,#7cc8a4)}
+.tech.t-rotor{color:light-dark(#7a4b00,#f2c84b)}.tech.t-wing{color:light-dark(#1d6b8a,#9fd3e6)}.tech.t-sail{color:light-dark(#2a7a5a,#7cc8a4)}.tech.t-electric{color:light-dark(#5b3fa8,#c2b3f2)}.tech.t-hybrid{color:light-dark(#4b5a66,#b9c6cf)}
 .ago{margin-left:auto;color:var(--mute);font-size:12px;white-space:nowrap}
 .op{color:var(--mute);font-size:13px}
 .ship.nofix .nm{color:var(--mute)}
@@ -209,3 +209,4 @@ details[open]>.pill{background:var(--chip-on);color:var(--chip-on-ink);border-co
 .hc-x{margin-left:auto;border:0;background:none;color:var(--mute);font-size:18px;line-height:1;cursor:pointer;padding:0 2px}
 .hc-x:hover{color:var(--ink)}
 .pinned .scores{flex-wrap:nowrap}.pinned .scores>*{white-space:nowrap}
+.lbl-off .mk .lbl{display:none}.lbl-off .mk.sel .lbl{display:block}

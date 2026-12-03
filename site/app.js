@@ -3,11 +3,12 @@
 // + map weather layers from Open-Meteo + risk / uncertainty scores (scoring.js).
 {
 const WC = globalThis.WeatherCore, SC = globalThis.Scoring, VC = globalThis.VoyageCore;
-const POS_REFRESH_MS = 2 * 60e3, WX_REFRESH_MS = 30 * 60e3, WX_FILE_MAX_AGE_H = 6;
+const POS_REFRESH_MS = 2 * 60e3, WX_REFRESH_MS = 30 * 60e3, WX_FILE_MAX_AGE_H = 8;
 
 const WIND = [[0, '#cfe8f3'], [8, '#9fd3e6'], [12, '#7cc8a4'], [18, '#c6dd6a'], [24, '#f2c84b'], [30, '#f09a3e'], [38, '#e0572e'], [46, '#a8326e']];
 const WAVE = [[0, '#e8f4f8'], [1, '#bfe0ec'], [2, '#8cc5dc'], [3, '#5ea6cb'], [4, '#4a7fbf'], [6, '#5b54a8'], [8, '#6b2f8c']];
-const TECH = { sail: 'Sails', wing: 'Wing sails', rotor: 'Rotor sails' };
+const WIND_TECH = new Set(['sail', 'wing', 'rotor']);
+const TECH = { sail: 'Sails', wing: 'Wing sails', rotor: 'Rotor sails', electric: 'Battery-electric', hybrid: 'Battery-hybrid' };
 const stepColor = (scale, v) => { let c = scale[0][1]; for (const [t, col] of scale) if (v >= t) c = col; return c; };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -73,6 +74,9 @@ function scoreUncertainty(f, p) {
 
 // ---------- map ----------
 const map = L.map('map', { worldCopyJump: true, minZoom: 2, zoomControl: false }).setView([40, -20], 3);
+// With many ships on screen, name labels only show from zoom 6 (the selected ship keeps its label; hover shows the card).
+const syncLabels = () => map.getContainer().classList.toggle('lbl-off', map.getZoom() < 6 && (S.visibleCount ?? 0) > 25);
+map.on('zoomend', () => syncLabels());
 L.control.zoom({ position: 'bottomright' }).addTo(map);
 // Esri World Ocean base map (free with attribution), with its place-name labels on top.
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Ocean';
@@ -118,15 +122,18 @@ async function loadWeather() {
     const r = await fetch(`data/weather.json?t=${Date.now()}`);
     if (r.ok) {
       const j = await r.json();
-      // use the shared forecast only if it is fresh and was computed where the ships are now
-      const fits = fixed().every(f => { const r0 = j.ships?.[f.mmsi]?.rows?.[0], e = S.unc[f.mmsi].est; return r0 && Math.hypot(r0.lat - e[0], r0.lon - e[1]) < 1.5; });
-      if (j.ships && fits && Date.now() - Date.parse(j.generatedAt) < WX_FILE_MAX_AGE_H * 36e5) data = j;
+      if (j.ships && Date.now() - Date.parse(j.generatedAt) < WX_FILE_MAX_AGE_H * 36e5) data = j;
     }
   } catch {}
-  if (!data) {
-    source = 'browser';
-    const items = fixed().map(f => { const p = S.pos[f.mmsi], u = S.unc[f.mmsi], v = S.voy[f.mmsi]; return { mmsi: f.mmsi, start: u.est, moving: u.moving, cog: p.cog, sog: p.sog, dest: u.toDest && v?.to ? [v.to.lat, v.to.lon] : null }; });
-    try { data = await WC.shipWeather(items); } catch (e) { console.warn('Weather failed', e); return; }
+  // Ships missing from the shared forecast, or that moved away from where it was computed, are fetched here.
+  const stale = fixed().filter(f => { const r0 = data?.ships?.[f.mmsi]?.rows?.[0], e = S.unc[f.mmsi].est; return !r0 || Math.hypot(r0.lat - e[0], r0.lon - e[1]) >= 1.5; });
+  if (stale.length) {
+    const items = stale.map(f => { const p = S.pos[f.mmsi], u = S.unc[f.mmsi], v = S.voy[f.mmsi]; return { mmsi: f.mmsi, start: u.est, moving: u.moving, cog: p.cog, sog: p.sog, dest: u.toDest && v?.to ? [v.to.lat, v.to.lon] : null }; });
+    try {
+      const part = await WC.shipWeather(items);
+      if (data) { data = { ...data, ships: { ...data.ships, ...part.ships } }; source = 'shared+browser'; }
+      else { data = part; source = 'browser'; }
+    } catch (e) { console.warn('Weather failed', e); if (!data) return; }
   }
   S.wx = data.ships || {};
   S.wxMeta = { generatedAt: Date.parse(data.generatedAt), multiModel: data.multiModel, source };
@@ -178,7 +185,7 @@ function renderChips() {
     const col = { Severe: '#a8326e', High: '#e0572e', Moderate: '#c98a1b', Low: '#2a9d6f' }[v];
     return `<button type="button" class="chip" data-k="risk" data-v="${esc(v)}" aria-pressed="${S.f.risk === v}" ${n || v === 'all' ? '' : 'disabled'}>${col ? `<i style="background:${col}"></i>` : ''}${esc(l)}<span>${esc(n)}</span></button>`;
   }).join('');
-  $('tech-chips').innerHTML = [['all', 'All rigs'], ...Object.entries(TECH)].map(([v, l]) =>
+  $('tech-chips').innerHTML = [['all', 'All types'], ...Object.entries(TECH)].map(([v, l]) =>
     `<button type="button" class="chip" data-k="tech" data-v="${esc(v)}" aria-pressed="${S.f.tech === v}">${esc(l)}<span>${esc(v === 'all' ? S.fleet.length : count(f => f.tech === v))}</span></button>`).join('');
   for (const b of $('status-seg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === S.f.status));
   $('sort').value = S.f.sort;
@@ -242,7 +249,7 @@ function shipIcon(f, p) {
     ? `<circle cx="14" cy="14" r="6" fill="${col}" stroke="#fff" stroke-width="2"/>`
     : `<path d="M14 4 L20 22 L14 18 L8 22 Z" fill="${col}" stroke="#fff" stroke-width="1.6" transform="rotate(${h} 14 14)"/>`;
   return L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14],
-    html: `<div class="mk"><svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12.5" fill="none" stroke="${ring}" stroke-width="3"/>${body}</svg><span class="lbl">${esc(f.name)}</span></div>` });
+    html: `<div class="mk${sel ? ' sel' : ''}"><svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12.5" fill="none" stroke="${ring}" stroke-width="3"/>${body}</svg><span class="lbl">${esc(f.name)}</span></div>` });
 }
 // Quick card shown when the pointer rests on a ship; built when it opens, so it is always current.
 function hoverCard(f, pinned = false) {
@@ -252,7 +259,7 @@ function hoverCard(f, pinned = false) {
   const wx = n ? [
     n.kn != null ? `<span>${arrowSvg(n.dir, stepColor(WIND, n.kn), 12)}<b>${esc(fmt(n.kn))}</b> kn${n.gust != null ? `, gust ${esc(fmt(n.gust))}` : ''}</span>` : '',
     n.wave != null ? `<span>sea <b>${esc(fmt(n.wave, 1))}</b> m${n.per ? ` ${esc(fmt(n.per))} s` : ''}</span>` : '',
-    u.moving && n.a != null ? `<span>TWA <b>${esc(fmt(Math.abs(n.a)))}°</b></span>` : '',
+    u.moving && n.a != null && WIND_TECH.has(f.tech) ? `<span>TWA <b>${esc(fmt(Math.abs(n.a)))}°</b></span>` : '',
   ].join('') : '<span class="mute">weather loading…</span>';
   return `<div class="hc">
     <div class="hc-h"><b>${esc(f.name)}</b><span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span>${pinned ? '<button type="button" class="hc-x" aria-label="Close quick view">×</button>' : ''}</div>
@@ -265,6 +272,7 @@ function hoverCard(f, pinned = false) {
 }
 function renderShips(list = visibleShips()) {
   lyr.ships.clearLayers(); lyr.tracks.clearLayers(); lyr.unc.clearLayers(); lyr.dest.clearLayers();
+  S.visibleCount = list.length; syncLabels();
   const portShips = {};
   for (const f of list) {
     const v = S.voy[f.mmsi], u = S.unc[f.mmsi];

@@ -46,6 +46,9 @@ globalThis.Scoring = (() => {
     'sail-primary':  { s: 4, cap: 5, label: 'Sail is the main propulsion; small auxiliary engine' },
     'hybrid':        { s: 3, cap: 3, label: 'Sails and engines share propulsion' },
     'wind-assisted': { s: 2, cap: 2, label: 'Engines are primary; wind rigs cut fuel' },
+    // cap 0: wind direction does not limit these ships, so sailing conditions are not scored
+    'battery-electric': { s: 3, cap: 0, label: 'Battery-electric; range limited by stored energy, no engine reserve' },
+    'battery-hybrid':   { s: 2, cap: 0, label: 'Engines plus batteries; battery adds power redundancy' },
   };
   const CARGO = {
     'general': { s: 2, label: 'Palletised general cargo (wine, coffee, cocoa…)' },
@@ -54,6 +57,11 @@ globalThis.Scoring = (() => {
     'bulk':      { s: 2, label: 'Dry bulk (ore, coal, grain); cargo shift and liquefaction risk' },
     'passenger': { s: 4, label: 'Passengers and vehicles (ro-pax)' },
     'deck':      { s: 5, label: 'Deck cargo exposed to green water' },
+    'container': { s: 3, label: 'Containers; stack collapse and loss risk in heavy rolling' },
+    'tanker':    { s: 3, label: 'Liquid cargo (fuel, chemicals); spill consequence' },
+    'live-fish': { s: 3, label: 'Live fish in wells; free-surface and welfare risk' },
+    'offshore-supply': { s: 4, label: 'Offshore supply: deck cargo and work alongside platforms' },
+    'service':   { s: 1, label: 'No cargo: towage or harbour service' },
   };
   const V_WEIGHTS = { size: 0.4, propulsion: 0.3, cargo: 0.3 };
   const RISK_BANDS = [[1, 'Low', '#2a9d6f'], [5, 'Moderate', '#c98a1b'], [10, 'High', '#e0572e'], [15, 'Severe', '#a8326e']];
@@ -100,8 +108,9 @@ globalThis.Scoring = (() => {
     if (berthed) factors.push({ name: 'Sea state', value: 'Alongside or at anchor: sheltered, not scored', s: 1 });
     else factors.push({ name: 'Sea state', value: `${fmt(sea.hs, 1)} m${sea.per ? `, ${fmt(sea.per)} s` : ''}${sea.steep ? ', steep (+1)' : ''}${at(sea.h)} (${cls.name}-ship scale)`, s: sea.s });
     factors.push({ name: 'Visibility', value: vis.v == null ? 'no data' : `${vis.v >= 10000 ? '10+ km' : vis.v >= 1000 ? fmt(vis.v / 1000, 1) + ' km' : fmt(vis.v) + ' m'} minimum${at(vis.h)}`, s: stepBelow(vis.v, VIS_M) ?? 1 });
-    if (moving) {
-      const prop = PROPULSION[ship.propulsion] || PROPULSION['wind-assisted'];
+    const propW = PROPULSION[ship.propulsion] || PROPULSION['wind-assisted'];
+    if (moving && propW.cap > 0) {
+      const prop = propW;
       const bad = rows.filter(r => (r.kn != null && r.kn < 6) || (r.a != null && Math.abs(r.a) < 45 && r.kn >= 15)).length / rows.length;
       factors.push({ name: 'Sailing conditions', value: `${Math.round(bad * 100)}% of hours head wind or calm${prop.cap < 5 ? ` (capped at ${prop.cap}: engine backup)` : ''}`, s: Math.min(prop.cap, step(bad, ADVERSE_SHARE)) });
     }
@@ -149,7 +158,7 @@ globalThis.Scoring = (() => {
       `Wind: effective wind = max(sustained, ${GUST_FACTOR} × gust); thresholds ${WIND_KN.join(' / ')} kn; one step lower when berthed`,
       `Sea state: significant wave height scaled by length: ${SIZE_CLASSES.map(c => `${c.name} ${c.waves.join(' / ')} m`).join('; ')}. +1 when seas are steep (height ÷ wavelength ≥ 1/${Math.round(1 / STEEP)}, wavelength = 1.56 × period²). Not scored when berthed.`,
       `Visibility: below ${VIS_M.map(v => v >= 1000 ? (v / 1852).toFixed(v % 1852 ? 1 : 0) + ' nm' : v + ' m').join(' / ')}`,
-      `Sailing conditions (under way only): share of hours with head wind (&lt; 45° off the bow, ≥ 15 kn) or calm (&lt; 6 kn); thresholds ${ADVERSE_SHARE.map(x => x * 100 + '%').join(' / ')}. Capped by propulsion: ${Object.values(PROPULSION).map(p => `${esc(p.label.split(';')[0].toLowerCase())} max ${p.cap}`).join(', ')}.`,
+      `Sailing conditions (under way only): share of hours with head wind (&lt; 45° off the bow, ≥ 15 kn) or calm (&lt; 6 kn); thresholds ${ADVERSE_SHARE.map(x => x * 100 + '%').join(' / ')}. Capped by propulsion: ${Object.values(PROPULSION).filter(p => p.cap > 0).map(p => `${esc(p.label.split(';')[0].toLowerCase())} max ${p.cap}`).join(', ')}; not scored for battery-electric and battery-hybrid ships.`,
     ])}</ul>
     <p><b>Ship vulnerability</b>: weighted mean of size (${V_WEIGHTS.size * 100}%), propulsion (${V_WEIGHTS.propulsion * 100}%) and cargo (${V_WEIGHTS.cargo * 100}%).</p>
     <ul>${li([

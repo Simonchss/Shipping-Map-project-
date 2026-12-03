@@ -47,8 +47,18 @@
   // True wind angle relative to heading: 0 = head to wind, ±180 = dead downwind, negative = port.
   const twa = (windFrom, heading) => (windFrom == null || heading == null ? null : ((windFrom - heading + 540) % 360) - 180);
 
+  // Fetches each distinct location once (rounded to 0.05°, finer than any model grid): ships in the
+  // same port and the repeated points of stationary ships share one request slot.
   async function om(base, pts, params) {
     if (!pts.length) return [];
+    const key = p => `${p[0].toFixed(2)},${wrapLon(p[1]).toFixed(2)}`, snap = v => Math.round(v * 20) / 20;
+    const uniq = new Map();
+    for (const p of pts) { const k = key([snap(p[0]), snap(p[1])]); if (!uniq.has(k)) uniq.set(k, [snap(p[0]), snap(p[1])]); }
+    const res = await omFetch(base, [...uniq.values()], params);
+    const byKey = new Map([...uniq.keys()].map((k, i) => [k, res[i]]));
+    return pts.map(p => byKey.get(key([snap(p[0]), snap(p[1])])));
+  }
+  async function omFetch(base, pts, params) {
     const chunks = [];
     for (let i = 0; i < pts.length; i += CHUNK) chunks.push(pts.slice(i, i + CHUNK));
     const parts = await Promise.all(chunks.map(async c => {
