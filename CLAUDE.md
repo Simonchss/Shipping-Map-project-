@@ -9,8 +9,8 @@ Live 3D globe of 83 low-emission ships (16 wind-powered, 67 battery-electric / b
 ## How it runs
 
 - Static site in `site/`, deployed to GitHub Pages by `.github/workflows/update-and-deploy.yml` on every push to `main`, on manual runs, and on a 10-minute schedule.
-- Each run: `scripts/fetch-ais.mjs` (Open Waters AIS REST, anonymous, max 10 MMSIs per request; Fintraffic only for ships in or near the Baltic) then `scripts/fetch-weather.mjs` (Open-Meteo, ECMWF + GFS + ICON consensus plus marine), then `scripts/score.mjs` (scores past predictions with SE, Dawid–Sebastiani, CRPS / energy score and Brier, and learns the calibration factors that `bayes.js` applies; `continue-on-error`).
-- Data files `positions.json`, `weather.json`, `scores.json` and `score-state.json` are NOT committed: each run reads the previously deployed copy (PREVIOUS_URL, PREVIOUS_WEATHER_URL, PREVIOUS_SCORES_URL) and redeploys. Do not commit them.
+- Each run: `scripts/fetch-ais.mjs` (Open Waters AIS REST, anonymous, max 10 MMSIs per request; Fintraffic only for ships in or near the Baltic) then `scripts/fetch-weather.mjs` (Open-Meteo, ECMWF + GFS + ICON consensus plus marine), then `scripts/score.mjs` (scores past predictions with SE, Dawid–Sebastiani, CRPS / energy score and Brier, and learns the calibration factors that `bayes.js` applies; `continue-on-error`), then `scripts/behaviour.mjs` (Insights: wind dependence by mutual information, electrification screening by port-visit perplexity; samples wind for moving ships at most every 2 h; `continue-on-error`).
+- Data files `positions.json`, `weather.json`, `scores.json`, `score-state.json`, `insights.json` and `insights-state.json` are NOT committed: each run reads the previously deployed copy (PREVIOUS_URL, PREVIOUS_WEATHER_URL, PREVIOUS_SCORES_URL) and redeploys. Do not commit them.
 - Weather budget: full recompute about every 6 h (WEATHER_MAX_AGE_MIN 340); between runs only ships that moved > 0.5° are recomputed; locations are deduplicated to 0.05°; requests are paced with 429 retries and a 4-minute deadline; the weather step is `continue-on-error`. Keep it inside Open-Meteo's free limits (10k calls/day, 600/min).
 
 ## Code map
@@ -23,7 +23,7 @@ Live 3D globe of 83 low-emission ships (16 wind-powered, 67 battery-electric / b
 
 ## Conventions
 
-- After changing any file in `site/`, bump the `?v=N` on all asset links in `site/index.html` (currently `v=24`) so browsers load the new version.
+- After changing any file in `site/`, bump the `?v=N` on all asset links in `site/index.html` (currently `v=25`) so browsers load the new version.
 - Adding a ship: append to `fleet.json` with a verified MMSI (match name, flag, type and length, plus IMO, via `https://ais.openwaters.io/v1/vessels?q=NAME&max_age=all`), add its operator to `operators.json` with a source URL for the battery or wind installation, and push.
 - Unrecognised AIS destinations show as raw text: add the port (UN/LOCODE, name, lat/lon, aliases) to `ports.json`.
 - Test locally with `cd site && python3 -m http.server 8000`, then check the live site after the Actions run finishes.

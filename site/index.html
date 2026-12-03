@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -37,6 +37,7 @@
     <div class="tabs" role="tablist" aria-label="Sidebar">
       <button type="button" role="tab" id="t-fleet" aria-controls="p-fleet" aria-selected="true" data-tab="fleet">Fleet <span id="t-fleet-n"></span></button>
       <button type="button" role="tab" id="t-weather" aria-controls="p-weather" aria-selected="false" tabindex="-1" data-tab="weather">Weather</button>
+      <button type="button" role="tab" id="t-ins" aria-controls="p-ins" aria-selected="false" tabindex="-1" data-tab="ins">Insights</button>
       <button type="button" role="tab" id="t-ops" aria-controls="p-ops" aria-selected="false" tabindex="-1" data-tab="ops">Operators</button>
       <button type="button" role="tab" id="t-method" aria-controls="p-method" aria-selected="false" tabindex="-1" data-tab="method">Method</button>
       <button type="button" class="tabhide" id="side-hide" aria-controls="side" aria-expanded="true" title="Hide panel (map only)"><svg><use href="#i-panel"/></svg><span class="sr">Hide panel</span></button>
@@ -105,6 +106,10 @@
       <div id="wx-cond"></div>
     </section>
 
+    <section id="p-ins" role="tabpanel" aria-labelledby="t-ins" class="panel" hidden>
+      <div id="ins"></div>
+    </section>
+
     <section id="p-ops" role="tabpanel" aria-labelledby="t-ops" class="panel" hidden>
       <div class="ptop">
         <label class="search"><svg><use href="#i-search"/></svg><input id="ops-q" type="search" placeholder="Search operators" autocomplete="off"></label>
@@ -142,10 +147,10 @@
   </div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script src="voyage-core.js?v=24"></script>
-<script src="weather-core.js?v=24"></script>
-<script src="scoring.js?v=24"></script>
-<script src="bayes.js?v=24"></script>
-<script src="app.js?v=24"></script>
+<script src="voyage-core.js?v=25"></script>
+<script src="weather-core.js?v=25"></script>
+<script src="scoring.js?v=25"></script>
+<script src="bayes.js?v=25"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>

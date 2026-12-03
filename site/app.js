@@ -495,6 +495,7 @@ function renderDetail() {
   const v = S.voy[f.mmsi], ol = outlook(f);
   const head = `<div class="dhead"><div><h2>${esc(f.name)}</h2><p class="sub"><button type="button" class="oplink" data-op="${esc(f.operatorId)}">${esc(opOf(f).name)}</button> · ${esc(f.rig)} · ${esc(f.loa)} m · MMSI ${esc(f.mmsi)}${p.source ? ` · AIS via ${esc(p.source)}` : ''}</p></div><button class="icon close" type="button" aria-label="Close details"><svg><use href="#i-close"/></svg></button></div>`
     + (ol ? `<section class="olblock"><h3 class="ch3">Next 3 days for this ship</h3>${strip(ol, true)}${csqLine(ol, true)}</section>` : '')
+    + insLines(f)
     + voyageBlock(f, p, v);
   const warn = d?.pressureDrop12h != null && d.pressureDrop12h >= SC.PRESSURE_DROP ? `<p class="warn">Pressure falling ${esc(fmt(d.pressureDrop12h, 1))} hPa in 12 h along the route: a deepening low.</p>` : '';
   if (!d?.rows) { box.innerHTML = head + `<div class="sgrid">${uncBlock(u)}</div><p class="sub">Forecast loading…</p>` + operatorBlock(f); return; }
@@ -697,7 +698,7 @@ function exportCsv() {
 }
 
 // ---------- sidebar tabs ----------
-const TABS = ['fleet', 'weather', 'ops', 'method'];
+const TABS = ['fleet', 'weather', 'ins', 'ops', 'method'];
 S.tab = TABS.includes(store.get('wfl.tab', 'fleet')) ? store.get('wfl.tab', 'fleet') : 'fleet';
 // ---------- collapsible panel (map only) ----------
 function setSide(open, focus = false) {
@@ -728,6 +729,7 @@ function showTab(t, reveal = false) {
   }
   if (t === 'weather') renderWeatherTab(visibleShips());
   if (t === 'ops') renderOpsTab();
+  if (t === 'ins') renderInsTab();
   $('side').scrollTop = 0;
   // on phones the sidebar sits under the map: bring it into view when opened from the header
   if (reveal && matchMedia('(max-width: 760px)').matches) $('side').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -855,6 +857,85 @@ function forecastChecksCard() {
 }
 $('wx-cond').addEventListener('click', e => { const b = e.target.closest('.tship'); if (b) select(Number(b.dataset.m)); });
 
+// ---------- insights tab: what ships actually do (scripts/behaviour.mjs → data/insights.json) ----------
+async function loadInsights() {
+  try { const r = await fetch(`data/insights.json?t=${Date.now()}`); if (r.ok) S.ins = await r.json(); } catch {}
+  if (S.tab === 'ins') renderInsTab();
+}
+const WIND_VERDICT = { driven: ['Sails on wind', '#3fbf8a'], some: ['Some wind effect', '#c6dd6a'], none: ['No wind signal', '#7d8f96'] };
+const PORT_VERDICT = { battery: ['Battery-electric realistic', '#3fbf8a'], plugin: ['Plug-in hybrid', '#c6dd6a'], dropin: ['Drop-in fuel', '#e3a82b'] };
+const pctTxt = v => `${Math.round(v * 100)}%`;
+const medianOf = a => { const s = a.filter(x => x != null).sort((x, y) => x - y), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
+// two plain lines for the ship detail
+function insLines(f) {
+  const w = S.ins?.wind?.[f.mmsi], pp = S.ins?.ports?.[f.mmsi], min = S.ins?.minWindN ?? 40, minV = S.ins?.minVisits ?? 4;
+  const lines = [];
+  if (w?.verdict) lines.push(`<div class="csq" style="--c:${WIND_VERDICT[w.verdict][1]}"><b>${esc(WIND_VERDICT[w.verdict][0])}</b> · wind explains ${esc(pctTxt(w.share))} of its speed<small>${esc(w.n)} samples · ${esc(w.mi.toFixed(2))} bits vs ${esc(w.nullMi.toFixed(2))} by chance${w.prof?.[0] != null && w.prof?.[2] != null ? ` · ${esc(w.prof[0])} kn in light wind, ${esc(w.prof[2])} kn in fresh` : ''}</small></div>`);
+  else if (WIND_TECH.has(f.tech) && S.ins) lines.push(`<div class="csq" style="--c:#7d8f96"><b>Wind dependence</b> · collecting ${esc(w?.n ?? 0)}/${esc(min)} samples under way</div>`);
+  if (pp?.verdict) lines.push(`<div class="csq" style="--c:${PORT_VERDICT[pp.verdict][1]}"><b>${esc(PORT_VERDICT[pp.verdict][0])}</b> · uses ${esc(pp.perplexity)} effective ports${pp.medLegNm != null ? `, legs ~${esc(pp.medLegNm)} nm` : ''}<small>${esc(pp.visits)} port calls · ${pp.top.map(([n, q]) => `${esc(n)} ${esc(pctTxt(q))}`).join(', ')}</small></div>`);
+  else if (S.ins) lines.push(`<div class="csq" style="--c:#7d8f96"><b>Port pattern</b> · ${esc(pp?.visits ?? 0)}/${esc(minV)} port calls recorded</div>`);
+  return lines.length ? `<section class="olblock"><h3 class="ch3">What its track shows</h3>${lines.join('')}</section>` : '';
+}
+function renderInsTab() {
+  const el = $('ins'); if (!el || S.tab !== 'ins') return;
+  const I = S.ins;
+  if (!I) { el.innerHTML = '<div class="card"><h2 class="ch">Insights</h2><p class="fine0">Collecting: each update records the wind every moving ship meets and every port call. Results appear once there is enough history (a few days for busy ships).</p></div>'; return; }
+  const ship = m => S.fleet.find(f => String(f.mmsi) === String(m));
+  const chip = f => `<span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span>`;
+  const big = (v, label, sub, c = '') => `<div class="kpi" ${c ? `style="--k:${c}"` : ''}><b>${v}</b><span>${label}</span><small>${sub}</small></div>`;
+  // ---- 1. wind dependence ----
+  const W = Object.entries(I.wind || {}).map(([m, w]) => ({ f: ship(m), w })).filter(x => x.f);
+  const scored = W.filter(x => x.w.verdict).sort((a, b) => b.w.share - a.w.share);
+  const grp = test => { const v = scored.filter(x => test(x.f)).map(x => x.w.share); return v.length ? `${pctTxt(medianOf(v))}` : '–'; };
+  const nOf = test => scored.filter(x => test(x.f)).length;
+  const sail = f => f.tech === 'sail', assist = f => f.tech === 'rotor' || f.tech === 'wing', other = f => !WIND_TECH.has(f.tech);
+  const shown = [...scored.filter(x => WIND_TECH.has(x.f.tech)), ...scored.filter(x => !WIND_TECH.has(x.f.tech) && x.w.verdict !== 'none')];
+  const quiet = scored.length - shown.length, collecting = W.filter(x => !x.w.verdict).length;
+  const windRows = shown.map(({ f, w }) => `<li><button type="button" class="insrow" data-m="${esc(f.mmsi)}">
+      <span class="in">${esc(f.name)}${chip(f)}</span>
+      <span class="ib"><i style="width:${Math.max(2, Math.min(100, w.share * 100 / 0.6))}%;background:${WIND_VERDICT[w.verdict][1]}"></i></span>
+      <span class="iv"><b>${esc(pctTxt(w.share))}</b><small>${esc(WIND_VERDICT[w.verdict][0])}</small></span></button></li>`).join('');
+  // ---- 2. electrification ----
+  const P = Object.entries(I.ports || {}).map(([m, p]) => ({ f: ship(m), p })).filter(x => x.f);
+  const screened = P.filter(x => x.p.verdict).sort((a, b) => a.p.perplexity - b.p.perplexity);
+  const cnt = v => screened.filter(x => x.p.verdict === v).length;
+  const portRows = screened.filter(x => x.p.verdict !== 'dropin').map(({ f, p }) => `<li><button type="button" class="insrow" data-m="${esc(f.mmsi)}">
+      <span class="in">${esc(f.name)}${chip(f)}<small>${esc(p.top.slice(0, 2).map(t => t[0]).join(' ⇄ '))}</small></span>
+      <span class="iv"><b>${esc(p.perplexity)}</b><small>ports</small></span>
+      <span class="iv"><b>${p.medLegNm != null ? esc(p.medLegNm) : '–'}</b><small>nm legs</small></span></button></li>`).join('');
+  const dropin = screened.filter(x => x.p.verdict === 'dropin');
+  const chargers = (I.chargers || []).map(c => `<li><span>${esc(c.name)}</span><b>${esc(c.perWeek)}</b><small>calls / week · ${esc(c.ships.length)} ship${c.ships.length === 1 ? '' : 's'}</small></li>`).join('');
+  const since = new Date(I.since).toLocaleDateString([], { day: 'numeric', month: 'short' });
+  el.innerHTML = `
+    <div class="card">
+      <div class="wxhead"><h2 class="ch">Who really sails on wind</h2><span>${esc(scored.length)} ships</span></div>
+      <p class="fine0">How much the wind each ship meets explains its speed: mutual information between AIS speed and wind strength and angle, above what chance gives. Storm hours are left out.</p>
+      ${scored.length ? `<div class="kpis k3">
+        ${big(grp(sail), 'Sail ships', `${nOf(sail)} scored`)}
+        ${big(grp(assist), 'Rotor and wing', `${nOf(assist)} scored`)}
+        ${big(grp(other), 'Battery and hybrid', `${nOf(other)} scored`)}
+      </div>
+      <ul class="inslist">${windRows}</ul>
+      ${quiet ? `<p class="fine0">${esc(quiet)} other ship${quiet === 1 ? '' : 's'}: no wind signal, as expected without sails.</p>` : ''}` : ''}
+      ${collecting ? `<p class="fine0">${esc(collecting)} ship${collecting === 1 ? '' : 's'} still collecting (${esc(I.minWindN)} samples under way needed).</p>` : ''}
+    </div>
+    <div class="card">
+      <div class="wxhead"><h2 class="ch">Who could go electric</h2><span>${esc(screened.length)} ships</span></div>
+      <p class="fine0">From each ship's port calls: the effective number of ports it uses (2<sup>entropy</sup>) and its typical leg. Few ports and short legs mean predictable charging.</p>
+      ${screened.length ? `<div class="kpis k3">
+        ${big(esc(cnt('battery')), 'Battery-electric', '≤ 3 ports, legs ≤ 40 nm', PORT_VERDICT.battery[1])}
+        ${big(esc(cnt('plugin')), 'Plug-in hybrid', '≤ 6 ports, legs ≤ 120 nm', PORT_VERDICT.plugin[1])}
+        ${big(esc(cnt('dropin')), 'Drop-in fuel', 'methanol, biofuel, ammonia', PORT_VERDICT.dropin[1])}
+      </div>
+      <ul class="inslist">${portRows}</ul>
+      ${dropin.length ? `<p class="fine0">Drop-in fuel: ${dropin.map(x => `${esc(x.f.name)} (${esc(x.p.perplexity)})`).join(', ')}.</p>` : ''}
+      ${chargers ? `<h3 class="ch3">Where chargers pay off</h3><ul class="chg">${chargers}</ul>` : ''}` : ''}
+      ${P.length > screened.length ? `<p class="fine0">${esc(P.length - screened.length)} ship${P.length - screened.length === 1 ? '' : 's'} still collecting port calls (${esc(I.minVisits)} needed).</p>` : ''}
+    </div>
+    <p class="fine0 insnote">Learned from public AIS and Open-Meteo since ${esc(since)}: ${esc(I.totals?.windSamples ?? 0)} wind samples, ${esc(I.totals?.visits ?? 0)} port calls. Grows with every update.</p>`;
+}
+$('ins').addEventListener('click', e => { const b = e.target.closest('.insrow'); if (b) select(Number(b.dataset.m)); });
+
 // ---------- operators tab ----------
 function renderOpsTab() {
   if (S.tab !== 'ops') return;
@@ -889,7 +970,7 @@ async function refreshPositions() {
 }
 (async () => {
   try { await loadFleet(); } catch { $('status').textContent = 'Could not load fleet list'; return; }
-  await loadScores();
+  await loadScores(); await loadInsights();
   if (!(await refreshPositions())) return;
   showTab(S.tab);
   setSide(store.get('wfl.sideOpen', true));
@@ -898,7 +979,7 @@ async function refreshPositions() {
   await loadWeather(); renderAll();
   let stamp = S.updatedAt;
   setInterval(async () => { if (await refreshPositions() && S.updatedAt !== stamp) { stamp = S.updatedAt; await loadWeather(); renderAll(); } }, POS_REFRESH_MS);
-  setInterval(async () => { await loadScores(); await loadWeather(); renderAll(); S.grid = null; loadGrid(); }, WX_REFRESH_MS);
+  setInterval(async () => { await loadScores(); await loadInsights(); await loadWeather(); renderAll(); S.grid = null; loadGrid(); }, WX_REFRESH_MS);
   setInterval(renderStatus, 60e3);
 })();
 }

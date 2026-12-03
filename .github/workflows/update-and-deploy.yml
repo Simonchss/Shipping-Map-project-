@@ -47,6 +47,12 @@ jobs:
         continue-on-error: true   # scoring is optional: the site falls back to untuned uncertainty
         env:
           PREVIOUS_SCORES_URL: ${{ steps.pages.outputs.base_url }}/data/score-state.json
+      - name: Learn wind dependence and port patterns (insights)
+        run: node scripts/behaviour.mjs
+        timeout-minutes: 3
+        continue-on-error: true   # optional: the Insights tab shows "collecting" without it
+        env:
+          PREVIOUS_INSIGHTS_URL: ${{ steps.pages.outputs.base_url }}/data/insights-state.json
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

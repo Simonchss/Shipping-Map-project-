@@ -162,6 +162,14 @@ All numbers and assumptions are in `site/bayes.js`. The site's Method tab is gen
 
 Shown but not part of the predictions: a pressure fall of 8+ hPa within 12 h (deepening low), steep seas, ocean currents and visibility. `site/scoring.js` still holds small helpers (forecast horizon, wave steepness, pressure-drop threshold).
 
+### Insights: what ships actually do
+
+`scripts/behaviour.mjs` runs after scoring on every update and learns from public data only. Results show on the **Insights** tab and in each ship's detail ("What its track shows").
+
+- **Wind dependence.** Every moving ship is sampled at most every 2 h: AIS speed over ground and the wind it met (Open-Meteo at the same place and hour, as strength and true wind angle from its course). The mutual information I(speed ; wind) says in bits how much the wind tells you about its speed. Speed is binned by the ship's own quartiles, wind into 4 strengths × 3 angles (upwind, reaching, downwind); storm hours above 34 kn are dropped because they slow every ship. Small samples overstate mutual information, so each value is compared with 300 shuffles of the same speeds against the same winds: the excess over chance, divided by the speed entropy, is the share of speed explained by wind. Verdicts: *sails on wind* (p < 0.05 and share ≥ 15 %), *some wind effect* (p < 0.05), *no wind signal*. Needs 40 samples. A rotor ship with no signal is either not using its rotors or getting little from them.
+- **Electrification screening.** A port call is a stop of at least 1 h within 6 nm of a port in `ports.json`, or a stop where AIS says *moored*. The entropy H of a ship's port distribution gives its perplexity 2^H, the effective number of ports it uses, and consecutive calls give its typical leg. ≤ 3 ports and legs ≤ 40 nm: battery-electric realistic; ≤ 6 ports and legs ≤ 120 nm: plug-in hybrid; otherwise a drop-in fuel (methanol, biofuel, ammonia). Ports with the most calls by battery-suited ships are listed as charger sites. Needs 4 calls.
+- **Files:** `data/insights.json` (summary) and `data/insights-state.json` (samples and calls, read by the next run through `PREVIOUS_INSIGHTS_URL`). Deployed, not committed. History builds only while the workflow runs, so results need days of regular updates.
+
 ### Limits, stated plainly
 
 - **Terrestrial AIS only:** the free sources rely on shore receivers, so ships mid-ocean show their last coastal fix. The position circle exists for exactly this reason. Satellite AIS (paid: VesselFinder, Kpler/MarineTraffic, Datalastic) fixes it; only `scripts/fetch-ais.mjs` would change.

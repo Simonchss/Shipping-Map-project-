@@ -535,3 +535,26 @@ select{color-scheme:dark}
   body.side-off .top .status{left:12px;bottom:72px}
   body.side-off .maplibregl-ctrl-bottom-right{bottom:66px!important}
 }
+
+/* insights tab */
+.kpis.k3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.kpi[style*="--k"] b{color:var(--k)}
+.inslist{list-style:none;margin:10px -6px 4px;padding:0}
+.inslist li+li .insrow{border-top:1px solid rgba(255,255,255,.04)}
+.insrow{width:100%;display:grid;grid-template-columns:minmax(0,1fr) 90px 74px;gap:10px;align-items:center;padding:8px 6px;border:0;background:none;color:inherit;text-align:left;cursor:pointer;border-radius:8px}
+.insrow:hover{background:var(--chip)}
+.insrow .in{font:500 13px var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.insrow .in .tech{margin-left:6px}
+.insrow .in small{display:block;font:400 10.5px var(--num);color:var(--mute);overflow:hidden;text-overflow:ellipsis}
+.insrow .ib{height:6px;border-radius:3px;background:rgba(255,255,255,.06);overflow:hidden}
+.insrow .ib i{display:block;height:100%;border-radius:3px}
+.insrow .iv{text-align:right;line-height:1.15}
+.insrow .iv b{font:500 15px var(--num)}
+.insrow .iv small{display:block;font:400 10px var(--sans);color:var(--mute)}
+.inslist .insrow:has(.iv+.iv){grid-template-columns:minmax(0,1fr) 54px 64px}
+.chg{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.chg li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;font-size:13px}
+.chg b{font:500 14px var(--num);text-align:right}
+.chg small{grid-column:1/3;font:400 10.5px var(--num);color:var(--mute)}
+.insnote{margin:4px 14px 14px}
+.tabs button{padding-left:4px;padding-right:4px}
