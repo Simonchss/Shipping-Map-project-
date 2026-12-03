@@ -140,7 +140,7 @@ All thresholds and weights are in `site/scoring.js`. The site's "How scores work
 |---|---|---|
 | Wind | max(sustained, 0.75 × gust), kn; one step lower when berthed | 17 / 22 / 28 / 41 (Beaufort 5, 6, 7, 9) |
 | Sea state | significant wave height scaled to hull length; **+1 when seas are steep** (height ÷ wavelength ≥ 1/25); not scored when berthed | small (< 60 m) 1.5 / 2.5 / 3.5 / 5 m · medium (60–120 m) 2 / 3 / 4.5 / 6 m · large (> 120 m) 2.5 / 4 / 5.5 / 7 m |
-| Visibility | minimum along the route | below 2 nm / 1 nm / 0.5 nm / 200 m |
+| Visibility | minimum along the route; not scored when berthed | below 2 nm / 1 nm / 0.5 nm / 200 m |
 | Sailing conditions | share of hours with head wind (< 45° off the bow, ≥ 15 kn) or calm (< 6 kn) | 15 / 30 / 50 / 75 %; capped at 5 sail-primary, 3 sail + engine hybrid, 2 wind-assisted; not scored for battery ships |
 
 **Ship vulnerability** is a weighted mean:

@@ -107,7 +107,9 @@ globalThis.Scoring = (() => {
     const factors = [{ name: 'Wind', value: `${fmt(w.v)} kn effective${at(w.h)}${berthed ? ' (berthed: −1, sheltered)' : ''}`, s: berthed ? Math.max(1, windS - 1) : windS }];
     if (berthed) factors.push({ name: 'Sea state', value: 'Alongside or at anchor: sheltered, not scored', s: 1 });
     else factors.push({ name: 'Sea state', value: `${fmt(sea.hs, 1)} m${sea.per ? `, ${fmt(sea.per)} s` : ''}${sea.steep ? ', steep (+1)' : ''}${at(sea.h)} (${cls.name}-ship scale)`, s: sea.s });
-    factors.push({ name: 'Visibility', value: vis.v == null ? 'no data' : `${vis.v >= 10000 ? '10+ km' : vis.v >= 1000 ? fmt(vis.v / 1000, 1) + ' km' : fmt(vis.v) + ' m'} minimum${at(vis.h)}`, s: stepBelow(vis.v, VIS_M) ?? 1 });
+    const visTxt = vis.v == null ? 'no data' : `${vis.v >= 10000 ? '10+ km' : vis.v >= 1000 ? fmt(vis.v / 1000, 1) + ' km' : fmt(vis.v) + ' m'} minimum${at(vis.h)}`;
+    // fog only matters to a ship that is navigating
+    factors.push(berthed ? { name: 'Visibility', value: `${visTxt} (berthed: not scored)`, s: 1 } : { name: 'Visibility', value: visTxt, s: stepBelow(vis.v, VIS_M) ?? 1 });
     const propW = PROPULSION[ship.propulsion] || PROPULSION['wind-assisted'];
     if (moving && propW.cap > 0) {
       const prop = propW;
