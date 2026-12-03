@@ -23,7 +23,7 @@ Live 3D globe of 83 low-emission ships (16 wind-powered, 67 battery-electric / b
 
 ## Conventions
 
-- After changing any file in `site/`, bump the `?v=N` on all asset links in `site/index.html` (currently `v=19`) so browsers load the new version.
+- After changing any file in `site/`, bump the `?v=N` on all asset links in `site/index.html` (currently `v=20`) so browsers load the new version.
 - Adding a ship: append to `fleet.json` with a verified MMSI (match name, flag, type and length, plus IMO, via `https://ais.openwaters.io/v1/vessels?q=NAME&max_age=all`), add its operator to `operators.json` with a source URL for the battery or wind installation, and push.
 - Unrecognised AIS destinations show as raw text: add the port (UN/LOCODE, name, lat/lon, aliases) to `ports.json`.
 - Test locally with `cd site && python3 -m http.server 8000`, then check the live site after the Actions run finishes.
