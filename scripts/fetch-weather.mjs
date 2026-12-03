@@ -12,6 +12,9 @@ await import(new URL('../site/voyage-core.js', import.meta.url));
 await import(new URL('../site/weather-core.js', import.meta.url));
 const WC = globalThis.WeatherCore, VC = globalThis.VoyageCore;
 const OUT = 'site/data/weather.json';
+// Pace Open-Meteo requests: one at a time, and on HTTP 429 wait a minute or more before retrying.
+// Stops retrying after ~4 min so the deploy is never held up; the site fills any gaps in the browser.
+globalThis.WX_PACE = { concurrency: 1, retryWaitMs: 65e3, retries: 3, deadline: Date.now() + 4 * 60e3 };
 const MAX_AGE_MIN = Number(process.env.WEATHER_MAX_AGE_MIN || 340);
 const PREV = process.env.PREVIOUS_WEATHER_URL;
 const now = Date.now();
@@ -39,6 +42,7 @@ if (PREV) {
     const r = await fetch(`${PREV}?t=${now}`);
     if (r.ok) {
       const j = await r.json();
+      await writeFile(OUT, JSON.stringify(j)); // keep the last forecast deployed even if this run fails
       const ageMin = (now - Date.parse(j.generatedAt)) / 60e3;
       const moved = items.filter(it => { const r0 = j.ships?.[it.mmsi]?.rows?.[0]; return !r0 || Math.hypot(r0.lat - it.start[0], r0.lon - it.start[1]) > 0.5; });
       if (j.ships && ageMin < MAX_AGE_MIN) {

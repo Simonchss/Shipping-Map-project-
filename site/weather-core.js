@@ -58,15 +58,26 @@
     const byKey = new Map([...uniq.keys()].map((k, i) => [k, res[i]]));
     return pts.map(p => byKey.get(key([snap(p[0]), snap(p[1])])));
   }
+  // Requests run a few at a time; on HTTP 429 (Open-Meteo's per-minute limit) they wait and retry.
+  // root.WX_PACE = { concurrency, retryWaitMs, retries, deadline (epoch ms) } lets the server job pace itself more gently.
   async function omFetch(base, pts, params) {
+    const { concurrency = 3, retryWaitMs = 20e3, retries = 2, deadline = Infinity } = root.WX_PACE || {};
     const chunks = [];
     for (let i = 0; i < pts.length; i += CHUNK) chunks.push(pts.slice(i, i + CHUNK));
-    const parts = await Promise.all(chunks.map(async c => {
+    const one = async c => {
       const lat = c.map(p => p[0].toFixed(3)).join(','), lon = c.map(p => wrapLon(p[1]).toFixed(3)).join(',');
-      const r = await fetch(`${base}?latitude=${lat}&longitude=${lon}&timeformat=unixtime&timezone=GMT&${params}`);
-      if (!r.ok) throw new Error(`${base.split('/')[2]} HTTP ${r.status}`);
-      const j = await r.json();
-      return Array.isArray(j) ? j : [j];
+      for (let a = 0; ; a++) {
+        const r = await fetch(`${base}?latitude=${lat}&longitude=${lon}&timeformat=unixtime&timezone=GMT&${params}`);
+        if (r.status === 429 && a < retries && Date.now() + retryWaitMs * (a + 1) < deadline) { await new Promise(res => setTimeout(res, retryWaitMs * (a + 1))); continue; }
+        if (!r.ok) throw new Error(`${base.split('/')[2]} HTTP ${r.status}`);
+        const j = await r.json();
+        return Array.isArray(j) ? j : [j];
+      }
+    };
+    const parts = new Array(chunks.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(concurrency, chunks.length) }, async () => {
+      while (next < chunks.length) { const i = next++; parts[i] = await one(chunks[i]); }
     }));
     return parts.flat();
   }

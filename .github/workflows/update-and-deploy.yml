@@ -34,8 +34,10 @@ jobs:
           AISSTREAM_API_KEY: ${{ secrets.AISSTREAM_API_KEY }}
           LISTEN_SECONDS: 120
           PREVIOUS_URL: ${{ steps.pages.outputs.base_url }}/data/positions.json
-      - name: Compute route weather (3-model consensus, refreshed every ~3 h)
+      - name: Compute route weather (3-model consensus; full ~6 h, moved ships every run)
         run: node scripts/fetch-weather.mjs
+        timeout-minutes: 6
+        continue-on-error: true   # weather is optional: the site fills gaps in the browser
         env:
           PREVIOUS_WEATHER_URL: ${{ steps.pages.outputs.base_url }}/data/weather.json
           WEATHER_MAX_AGE_MIN: 340
