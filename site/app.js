@@ -654,7 +654,7 @@ function renderWeatherTab(list = visibleShips()) {
   el.innerHTML = `
     <div class="card">
       <h2 class="ch">Conditions ${esc(when)} <span class="mute">· ${esc(ships.length)} ship${ships.length === 1 ? '' : 's'}${list.length < S.fleet.length ? ' matching filters' : ''}</span></h2>
-      <p class="fine0">Follows the forecast slider in the header.</p>
+      <p class="fine0">Follows the forecast bar above.</p>
       <div class="tiles">${tiles.map(([t, n, sub, c]) => `<div class="tile${n ? ' on' : ''}" style="--b:${c}"><b>${esc(n)}</b><span>${esc(t)}</span><small>${esc(sub)}</small></div>`).join('')}</div>
       <h3 class="ch3">Wind across the fleet</h3>
       <div class="dist" role="img" aria-label="${esc(BANDS.map((b, i) => `${b[1]} ${counts[i]}`).join(', '))}">${BANDS.map((b, i) => counts[i] ? `<span style="flex:${counts[i] / total};background:${stepColor(WIND, b[0])}" title="${esc(b[1])} (${esc(b[2])} kn): ${esc(counts[i])}"></span>` : '').join('')}</div>
