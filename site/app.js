@@ -231,8 +231,7 @@ function renderStatus() {
   const el = $('status');
   if (!S.updatedAt) { el.textContent = 'No position data yet'; return; }
   const age = Date.now() - S.updatedAt - S.timeShift;
-  const wx = S.wxMeta ? ` · weather ${S.wxMeta.multiModel ? '3-model' : '1-model'}, ${ago(Date.now() - S.wxMeta.generatedAt)}` : '';
-  el.innerHTML = `<span class="dot${age > 40 * 60e3 ? ' old' : ''}"></span>${esc(fixed().length)}/${esc(S.fleet.length)} ships · AIS ${esc(ago(age))}${esc(wx)}`;
+  el.innerHTML = `<span class="dot${age > 40 * 60e3 ? ' old' : ''}"></span>${esc(fixed().length)}/${esc(S.fleet.length)} ships · AIS ${esc(ago(age))}`;
   $('demo').hidden = !S.demo;
 }
 
