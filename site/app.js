@@ -236,7 +236,11 @@ function renderList() {
   const list = visibleShips();
   $('fleet').innerHTML = list.map(shipCard).join('');
   $('empty').hidden = list.length > 0;
+  $('t-fleet-n').textContent = list.length === S.fleet.length ? S.fleet.length : `${list.length}/${S.fleet.length}`;
+  renderFilterSummary();
   renderShips(list);
+  if (S.tab === 'weather') renderWeatherTab(list);
+  if (S.tab === 'ops') renderOpsTab();
 }
 
 // ---------- map: ships, tracks, uncertainty ----------
@@ -436,6 +440,7 @@ function select(mmsi) {
     const z = Math.max(map.getZoom(), 5);
     map.flyTo(map.unproject(map.project([p.lat, p.lon], z).subtract([0, 110]), z), z, { duration: .8 });
   }
+  if (S.selected && S.tab !== 'fleet') showTab('fleet');
   renderList(); renderDetail();
   if (S.selected) $('detail').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
@@ -518,6 +523,7 @@ function setHour(h) {
   S.hour = h; $('hour').value = h;
   $('hour-out').textContent = h ? `${when(Date.now() / 1000 + h * 3600)} · +${h} h` : 'Now';
   drawGrid(); drawCursor();
+  if (S.tab === 'weather') renderWeatherTab();
 }
 $('hour').max = SC.HORIZON_H;
 $('hour').addEventListener('input', e => { stopPlay(); setHour(Number(e.target.value)); });
@@ -529,11 +535,14 @@ $('play').addEventListener('click', () => {
   $('play').innerHTML = '<svg><use href="#i-pause"/></svg>'; $('play').setAttribute('aria-label', 'Pause forecast');
   playTimer = setInterval(() => { if (S.hour >= SC.HORIZON_H) return stopPlay(); setHour(S.hour + 3); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1500 : 700);
 });
-$('open-method').addEventListener('click', () => { $('more-menu').open = false; $('method-box').open = true; $('method-box').scrollIntoView({ behavior: 'smooth' }); });
+$('open-method').addEventListener('click', () => { $('more-menu').open = false; showTab('method', true); });
+$('open-ops').addEventListener('click', () => { $('more-menu').open = false; showTab('ops', true); });
+$('open-weather').addEventListener('click', () => showTab('weather', true));
 
 // ---------- CSV export ----------
-$('csv').addEventListener('click', () => {
-  $('more-menu').open = false;
+$('csv').addEventListener('click', () => { $('more-menu').open = false; exportCsv(); });
+$('csv2').addEventListener('click', () => exportCsv());
+function exportCsv() {
   const head = ['name', 'operator', 'dest_code', 'dest_port', 'dest_source', 'dest_ais_text', 'dist_to_go_nm', 'eta_reported_utc', 'eta_at_current_speed_utc', 'tech', 'mmsi', 'fix_time_utc', 'fix_age_h', 'lat', 'lon', 'est_lat', 'est_lon', 'est_error_nm', 'sog_kn', 'cog_deg', 'nav_status', 'destination',
     'wind_kn', 'wind_model_spread_kn', 'wind_from_deg', 'gust_kn', 'wave_m', 'wave_period_s', 'swell_m', 'swell_period_s', 'current_kn', 'visibility_m', 'pressure_hpa', 'pressure_drop_12h_hpa',
     'max_wind_72h_kn', 'max_wave_72h_m', 'propulsion', 'cargo', 'loa_m', 'hazard_1to5', 'hazard_driver', 'vulnerability_1to5', 'risk_1to25', 'risk_level', 'model_agreement', 'risk_low_confidence', 'uncertainty_1to5', 'uncertainty_level'];
@@ -553,10 +562,129 @@ $('csv').addEventListener('click', () => {
   a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
   a.download = `wind-fleet-${new Date().toISOString().slice(0, 16).replace(':', '')}.csv`;
   document.body.appendChild(a); a.click(); a.remove();
+}
+
+// ---------- sidebar tabs ----------
+const TABS = ['fleet', 'weather', 'ops', 'method'];
+S.tab = TABS.includes(store.get('wfl.tab', 'fleet')) ? store.get('wfl.tab', 'fleet') : 'fleet';
+function showTab(t, reveal = false) {
+  S.tab = t; store.set('wfl.tab', t);
+  for (const k of TABS) {
+    const b = $(`t-${k}`), on = k === t;
+    b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
+    $(`p-${k}`).hidden = !on;
+  }
+  if (t === 'weather') renderWeatherTab(visibleShips());
+  if (t === 'ops') renderOpsTab();
+  $('side').scrollTop = 0;
+  // on phones the sidebar sits under the map: bring it into view when opened from the header
+  if (reveal && matchMedia('(max-width: 760px)').matches) $('side').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  syncHeights();
+}
+document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+document.querySelector('.tabs').addEventListener('keydown', e => {
+  const i = TABS.indexOf(S.tab), d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  if (!d) return;
+  e.preventDefault(); const t = TABS[(i + d + TABS.length) % TABS.length]; showTab(t); $(`t-${t}`).focus();
 });
 
+// ---------- collapsible filters ----------
+const FILTER_LABEL = { risk: v => `${v} risk`, tech: v => TECH[v] || v, op: v => opOf({ operatorId: v }).name, status: v => ({ underway: 'Under way', port: 'In port' })[v] || v };
+function setFiltersOpen(open) {
+  S.filtersOpen = open; store.set('wfl.filtersOpen', open);
+  $('fbody').hidden = !open; $('ftoggle').setAttribute('aria-expanded', String(open));
+  $('filters').classList.toggle('collapsed', !open);
+  renderFilterSummary(); syncHeights();
+}
+function renderFilterSummary() {
+  const active = ['risk', 'tech', 'op', 'status'].filter(k => S.f[k] !== 'all');
+  $('fcount').hidden = !active.length; $('fcount').textContent = active.length;
+  const show = !S.filtersOpen && active.length > 0;
+  $('fsum').hidden = !show;
+  if (show) $('fsum').innerHTML = active.map(k => `<button type="button" class="fpill" data-clear="${esc(k)}" aria-label="Remove filter ${esc(FILTER_LABEL[k](S.f[k]))}">${esc(FILTER_LABEL[k](S.f[k]))}<span aria-hidden="true">×</span></button>`).join('')
+    + `<button type="button" class="fpill reset" data-clear="all">Clear all</button>`;
+}
+$('ftoggle').addEventListener('click', () => setFiltersOpen(!S.filtersOpen));
+$('fsum').addEventListener('click', e => {
+  const b = e.target.closest('[data-clear]'); if (!b) return;
+  for (const k of b.dataset.clear === 'all' ? ['risk', 'tech', 'op', 'status'] : [b.dataset.clear]) S.f[k] = 'all';
+  $('op-select').value = S.f.op; renderList(); syncHeights();
+});
+setFiltersOpen(store.get('wfl.filtersOpen', !matchMedia('(max-width: 760px)').matches));
+
+// ---------- weather tab: fleet conditions at the scrubber's forecast hour ----------
+const BANDS = [[0, 'Light', '0–10'], [11, 'Moderate', '11–16'], [17, 'Fresh', '17–21'], [22, 'Strong', '22–27'], [28, 'Near gale', '28–33'], [34, 'Gale', '34–40'], [41, 'Storm', '41+']];
+const effWind = r => (r?.kn == null ? null : Math.max(r.kn, 0.75 * (r.gust ?? 0)));
+const rowAt = (rows, h) => rows?.reduce((b, r) => (b == null || Math.abs(r.h - h) < Math.abs(b.h - h) ? r : b), null);
+function renderWeatherTab(list = visibleShips()) {
+  const el = $('wx-cond'); if (!el || S.tab !== 'weather') return;
+  const ships = list.filter(f => S.wx[f.mmsi]?.rows?.length);
+  if (!ships.length) { el.innerHTML = `<div class="card"><p class="mute">${S.wxMeta ? 'No weather for the ships in view.' : 'Weather loading…'}</p></div>`; return; }
+  const h = S.hour, at = ships.map(f => ({ f, r: rowAt(S.wx[f.mmsi].rows, h), d: S.wx[f.mmsi] }));
+  const when = h ? `+${h} h` : 'now';
+  const under = a => a.d.moving;
+  const tiles = [
+    ['Gale or stronger', at.filter(a => effWind(a.r) >= 34).length, '≥ 34 kn effective wind', '#a8326e'],
+    ['Rough seas', at.filter(a => under(a) && a.r.wave >= 2.5).length, '≥ 2.5 m waves, under way', '#4a7fbf'],
+    ['Poor visibility', at.filter(a => under(a) && a.r.vis != null && a.r.vis < 1852).length, '< 1 nm, under way', '#7d8f96'],
+    ['Pressure falling', at.filter(a => a.d.pressureDrop12h >= 5).length, '≥ 5 hPa in 12 h', '#c98a1b'],
+  ];
+  const counts = BANDS.map((b, i) => at.filter(a => { const w = effWind(a.r); return w != null && w >= b[0] && (i === BANDS.length - 1 || w < BANDS[i + 1][0]); }).length);
+  const total = counts.reduce((a, b) => a + b, 0) || 1;
+  const peak = ships.map(f => {
+    const rows = S.wx[f.mmsi].rows;
+    const w = rows.reduce((m, r) => (effWind(r) != null && (!m || effWind(r) > effWind(m)) ? r : m), null);
+    const wave = rows.reduce((m, r) => (r.wave != null && (!m || r.wave > m.wave) ? r : m), null);
+    return { f, w, wave };
+  }).filter(x => x.w).sort((a, b) => effWind(b.w) - effWind(a.w)).slice(0, 8);
+  const dt = r => (r.h ? `+${r.h} h` : 'now');
+  el.innerHTML = `
+    <div class="card">
+      <h2 class="ch">Conditions ${esc(when)} <span class="mute">· ${esc(ships.length)} ship${ships.length === 1 ? '' : 's'}${list.length < S.fleet.length ? ' matching filters' : ''}</span></h2>
+      <p class="fine0">Follows the forecast slider in the header.</p>
+      <div class="tiles">${tiles.map(([t, n, sub, c]) => `<div class="tile${n ? ' on' : ''}" style="--b:${c}"><b>${esc(n)}</b><span>${esc(t)}</span><small>${esc(sub)}</small></div>`).join('')}</div>
+      <h3 class="ch3">Wind across the fleet</h3>
+      <div class="dist" role="img" aria-label="${esc(BANDS.map((b, i) => `${b[1]} ${counts[i]}`).join(', '))}">${BANDS.map((b, i) => counts[i] ? `<span style="flex:${counts[i] / total};background:${stepColor(WIND, b[0])}" title="${esc(b[1])} (${esc(b[2])} kn): ${esc(counts[i])}"></span>` : '').join('')}</div>
+      <ul class="dkey">${BANDS.map((b, i) => `<li><i style="background:${stepColor(WIND, b[0])}"></i>${esc(b[1])} <span>${esc(b[2])} kn</span><b>${esc(counts[i])}</b></li>`).join('')}</ul>
+    </div>
+    <div class="card">
+      <h2 class="ch">Toughest weather, next 72 h</h2>
+      <ol class="tough">${peak.map(({ f, w, wave }) => `<li><button type="button" class="tship" data-m="${esc(f.mmsi)}">
+        <span class="tn">${esc(f.name)}<span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span></span>
+        <span class="tv">${arrowSvg(w.dir, stepColor(WIND, w.kn ?? 0), 12)}<b>${esc(fmt(w.kn))}</b> kn${w.gust != null ? `, gust ${esc(fmt(w.gust))}` : ''} <i>${esc(dt(w))}</i>${wave ? ` · sea <b>${esc(fmt(wave.wave, 1))}</b> m <i>${esc(dt(wave))}</i>` : ''}</span>
+        ${S.risk[f.mmsi] ? badge('risk', S.risk[f.mmsi]) : ''}</button></li>`).join('')}</ol>
+    </div>`;
+}
+$('wx-cond').addEventListener('click', e => { const b = e.target.closest('.tship'); if (b) select(Number(b.dataset.m)); });
+
+// ---------- operators tab ----------
+function renderOpsTab() {
+  if (S.tab !== 'ops') return;
+  const fold = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const q = fold($('ops-q').value.trim());
+  const ops = Object.values(S.ops).map(o => ({ o, ships: S.fleet.filter(f => f.operatorId === o.id) }))
+    .filter(x => x.ships.length && (!q || fold(`${x.o.name} ${x.o.kind} ${x.o.country} ${x.ships.map(f => f.name).join(' ')}`).includes(q)))
+    .sort((a, b) => b.ships.length - a.ships.length || a.o.name.localeCompare(b.o.name));
+  const link = (u, t) => (u ? `<a class="pill-link" href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>` : '');
+  $('ops-list').innerHTML = ops.length ? ops.map(({ o, ships }) => {
+    const techs = [...new Set(ships.map(f => f.tech))];
+    const worst = ships.map(f => S.risk[f.mmsi]).filter(Boolean).sort((a, b) => b.score - a.score)[0];
+    return `<article class="card opcard">
+      <div class="oph"><h3>${esc(o.name)}</h3><span class="opn">${esc(ships.length)} ship${ships.length === 1 ? '' : 's'}</span></div>
+      <p class="sub">${esc(o.kind || '')}${o.country ? ` · ${esc(o.country)}` : ''}</p>
+      <div class="optags">${techs.map(t => `<span class="tech t-${esc(t)}">${esc(TECH[t] || t)}</span>`).join('')}${worst ? `<span class="mute">highest risk</span>${badge('risk', worst)}` : ''}</div>
+      ${o.note ? `<p class="opnote">${esc(o.note)}</p>` : ''}
+      <div class="mates">${ships.map(m => `<button type="button" class="mate" data-m="${esc(m.mmsi)}">${esc(m.name)}</button>`).join('')}</div>
+      <div class="links">${link(o.website, 'Website')}${link(o.tracker, 'Live fleet tracker')}${link(o.schedule, 'Schedule')}${o.sources?.length ? `<span class="key">Sources: ${o.sources.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">[${i + 1}]</a>`).join(' ')}</span>` : ''}</div>
+    </article>`;
+  }).join('') : '<p class="empty">No operators match.</p>';
+}
+$('ops-q').addEventListener('input', renderOpsTab);
+$('ops-list').addEventListener('click', e => { const b = e.target.closest('.mate'); if (b) select(Number(b.dataset.m)); });
+
 // ---------- boot + refresh loops ----------
-const renderAll = () => { renderStatus(); renderList(); renderDetail(); document.documentElement.style.setProperty('--filters-h', `${document.querySelector('.filters').offsetHeight + 8}px`); };
+function syncHeights() { document.documentElement.style.setProperty('--filters-h', `${document.querySelector('.tabs').offsetHeight + $('filters').offsetHeight + 8}px`); }
+const renderAll = () => { renderStatus(); renderList(); renderDetail(); syncHeights(); };
 async function refreshPositions() {
   try { await loadPositions(); } catch (e) { $('status').textContent = `Could not load positions (${e.message})`; return false; }
   scoreAll(); renderAll(); return true;
@@ -564,6 +692,7 @@ async function refreshPositions() {
 (async () => {
   try { await loadFleet(); } catch { $('status').textContent = 'Could not load fleet list'; return; }
   if (!(await refreshPositions())) return;
+  showTab(S.tab);
   const pts = fixed().map(f => S.unc[f.mmsi].est);
   if (pts.length > 1) map.fitBounds(pts, { padding: [30, 30], maxZoom: 5 });
   scheduleGrid();

@@ -106,9 +106,10 @@ Operator schedules change. Check each operator's schedule link (in `operators.js
 
 ## Using the site
 
-- **Layers menu:** wind field, wave height, ocean currents, ship tracks and position-uncertainty circles, plus the colour legends. Your choices are remembered.
+- **Sidebar tabs:** *Fleet* (ship list and details), *Weather* (map layers, legends and fleet conditions), *Operators* (directory of all operators with their ships, links and sources) and *Method* (how scores work, data credits, CSV export). The header's Layers button opens the Weather tab.
+- **Weather tab:** layer switches (wind field, wave height, ocean currents, destinations, ship tracks, position uncertainty; remembered between visits), colour legends, and conditions across the ships in view at the forecast slider's hour: ships in gale or stronger winds, rough seas, poor visibility or a falling barometer; how wind is spread across the fleet; and the eight ships facing the toughest weather in the next 72 h (click one to open it).
 - **Time scrubber / play:** steps the map layers through the next 72 h. For the selected ship, a red marker shows where it will be at that time.
-- **Fleet rail:** search, filter by risk level, propulsion type (sails, wing, rotor, battery-electric, battery-hybrid) and status (under way / in port), and sort by risk, wind, last fix or name.
+- **Fleet tab:** search stays at the top; the *Filters* button folds the filters away (folded by default on phones) and shows how many are active, with removable pills while folded. Filter by risk level, propulsion type (sails, wing, rotor, battery-electric, battery-hybrid) and status (under way / in port), and sort by risk, wind, last fix or name.
 - **Ship labels:** when more than 25 ships are shown, names appear from zoom level 6; hover any marker for its card.
 - **Hover card:** point at a ship to see a quick summary: operator, speed, destination and ETA, risk and uncertainty, wind, sea and wind angle, and the age of the last fix.
 - **Quick-view card:** click a ship (on the map or in the list) to pin that summary above it. The map centres so the ship and card are both visible while the full detail opens in the sidebar. Close with ×, the detail close button, or by clicking the ship again.

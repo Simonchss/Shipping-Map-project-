@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wind Fleet Live</title>
-<meta name="description" content="Live positions of wind-propelled cargo ships with multi-model wind, waves, currents and route risk scores.">
+<meta name="description" content="Live positions of wind-propelled, battery-electric and battery-hybrid ships with multi-model wind, waves, currents and route risk scores.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -17,6 +17,8 @@
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
 </svg>
 
@@ -31,26 +33,13 @@
       <input type="range" id="hour" min="0" max="72" step="3" value="0" aria-label="Forecast hour">
       <output id="hour-out" for="hour">Now</output>
     </div>
-    <details class="menu" id="layers-menu">
-      <summary class="pill"><svg><use href="#i-layers"/></svg><span>Layers</span></summary>
-      <div class="pop" role="group" aria-label="Map layers">
-        <label class="sw"><input type="checkbox" data-layer="wind" checked><span>Wind field</span><i></i></label>
-        <label class="sw"><input type="checkbox" data-layer="waves" checked><span>Wave height</span><i></i></label>
-        <label class="sw"><input type="checkbox" data-layer="currents"><span>Ocean currents</span><i></i></label>
-        <label class="sw"><input type="checkbox" data-layer="dest" checked><span>Destinations</span><i></i></label>
-        <label class="sw"><input type="checkbox" data-layer="tracks" checked><span>Ship tracks</span><i></i></label>
-        <label class="sw"><input type="checkbox" data-layer="unc" checked><span>Position uncertainty</span><i></i></label>
-        <div class="legend">
-          <span class="lg-title">Wind, kn</span><div class="scale" id="wind-scale"></div>
-          <span class="lg-title">Wave height, m</span><div class="scale" id="wave-scale"></div>
-        </div>
-      </div>
-    </details>
+    <button type="button" class="pill" id="open-weather"><svg><use href="#i-layers"/></svg><span>Layers</span></button>
     <details class="menu" id="more-menu">
       <summary class="pill icon-only" aria-label="More"><svg><use href="#i-more"/></svg></summary>
       <div class="pop">
         <button id="csv" type="button" class="item">Export fleet as CSV</button>
         <button id="open-method" type="button" class="item">How scores work</button>
+        <button id="open-ops" type="button" class="item">Operators</button>
         <p class="fine">Positions: terrestrial AIS via Open Waters AIS (contains information from the Open Waters AIS volunteer database) and Fintraffic / digitraffic.fi, license CC 4.0 BY. Weather: Open-Meteo (ECMWF, GFS, ICON; marine models).</p>
       </div>
     </details>
@@ -59,43 +48,95 @@
 <div id="demo" class="demo" hidden>Showing <b>sample positions</b> until the first live AIS update arrives (within about 20 minutes). Weather data is real.</div>
 
 <main class="layout">
-  <aside class="side">
-    <div class="filters">
-      <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search ship, operator or port" autocomplete="off"></label>
-      <div class="chips" id="risk-chips" role="group" aria-label="Filter by risk"></div>
-      <div class="chips" id="tech-chips" role="group" aria-label="Filter by propulsion"></div>
-      <label class="opsel"><span class="sr">Operator</span>
-        <select id="op-select" aria-label="Filter by operator"><option value="all">All operators</option></select>
-      </label>
-      <div class="row">
-        <div class="seg" id="status-seg" role="group" aria-label="Filter by status">
-          <button type="button" data-v="all" aria-pressed="true">All</button>
-          <button type="button" data-v="underway" aria-pressed="false">Under way</button>
-          <button type="button" data-v="port" aria-pressed="false">In port</button>
-        </div>
-        <label class="sort"><span>Sort</span>
-          <select id="sort">
-            <option value="risk">Risk</option>
-            <option value="wind">Wind</option>
-            <option value="fix">Last fix</option>
-            <option value="arrival">Arrival</option>
-            <option value="operator">Operator</option>
-            <option value="name">Name</option>
-          </select>
-        </label>
-      </div>
+  <aside class="side" id="side">
+    <div class="tabs" role="tablist" aria-label="Sidebar">
+      <button type="button" role="tab" id="t-fleet" aria-controls="p-fleet" aria-selected="true" data-tab="fleet">Fleet <span id="t-fleet-n"></span></button>
+      <button type="button" role="tab" id="t-weather" aria-controls="p-weather" aria-selected="false" tabindex="-1" data-tab="weather">Weather</button>
+      <button type="button" role="tab" id="t-ops" aria-controls="p-ops" aria-selected="false" tabindex="-1" data-tab="ops">Operators</button>
+      <button type="button" role="tab" id="t-method" aria-controls="p-method" aria-selected="false" tabindex="-1" data-tab="method">Method</button>
     </div>
-    <section id="detail" class="detail" hidden></section>
-    <ul id="fleet" class="fleet"></ul>
-    <p id="empty" class="empty" hidden>No ships match these filters.</p>
-    <details class="method" id="method-box"><summary>How risk and uncertainty are scored</summary><div id="method"></div></details>
+
+    <section id="p-fleet" role="tabpanel" aria-labelledby="t-fleet" class="panel">
+      <div class="filters" id="filters">
+        <div class="fbar">
+          <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search ship, operator or port" autocomplete="off"></label>
+          <button type="button" class="ftoggle" id="ftoggle" aria-expanded="true" aria-controls="fbody"><svg><use href="#i-filter"/></svg><span>Filters</span><b id="fcount" hidden></b><svg class="chev"><use href="#i-chev"/></svg></button>
+        </div>
+        <div class="fsum" id="fsum" hidden></div>
+        <div class="fbody" id="fbody">
+          <div class="chips" id="risk-chips" role="group" aria-label="Filter by risk"></div>
+          <div class="chips" id="tech-chips" role="group" aria-label="Filter by propulsion"></div>
+          <label class="opsel"><span class="sr">Operator</span>
+            <select id="op-select" aria-label="Filter by operator"><option value="all">All operators</option></select>
+          </label>
+          <div class="row">
+            <div class="seg" id="status-seg" role="group" aria-label="Filter by status">
+              <button type="button" data-v="all" aria-pressed="true">All</button>
+              <button type="button" data-v="underway" aria-pressed="false">Under way</button>
+              <button type="button" data-v="port" aria-pressed="false">In port</button>
+            </div>
+            <label class="sort"><span>Sort</span>
+              <select id="sort">
+                <option value="risk">Risk</option>
+                <option value="wind">Wind</option>
+                <option value="fix">Last fix</option>
+                <option value="arrival">Arrival</option>
+                <option value="operator">Operator</option>
+                <option value="name">Name</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </div>
+      <section id="detail" class="detail" hidden></section>
+      <ul id="fleet" class="fleet"></ul>
+      <p id="empty" class="empty" hidden>No ships match these filters.</p>
+    </section>
+
+    <section id="p-weather" role="tabpanel" aria-labelledby="t-weather" class="panel" hidden>
+      <div class="card">
+        <h2 class="ch">Map layers</h2>
+        <div class="layers" role="group" aria-label="Map layers">
+          <label class="sw"><input type="checkbox" data-layer="wind" checked><span>Wind field</span><i></i></label>
+          <label class="sw"><input type="checkbox" data-layer="waves" checked><span>Wave height</span><i></i></label>
+          <label class="sw"><input type="checkbox" data-layer="currents"><span>Ocean currents</span><i></i></label>
+          <label class="sw"><input type="checkbox" data-layer="dest" checked><span>Destinations</span><i></i></label>
+          <label class="sw"><input type="checkbox" data-layer="tracks" checked><span>Ship tracks</span><i></i></label>
+          <label class="sw"><input type="checkbox" data-layer="unc" checked><span>Position uncertainty</span><i></i></label>
+        </div>
+        <div class="legend">
+          <span class="lg-title">Wind, kn</span><div class="scale" id="wind-scale"></div>
+          <span class="lg-title">Wave height, m</span><div class="scale" id="wave-scale"></div>
+        </div>
+      </div>
+      <div id="wx-cond"></div>
+    </section>
+
+    <section id="p-ops" role="tabpanel" aria-labelledby="t-ops" class="panel" hidden>
+      <div class="ptop">
+        <label class="search"><svg><use href="#i-search"/></svg><input id="ops-q" type="search" placeholder="Search operators" autocomplete="off"></label>
+      </div>
+      <div id="ops-list"></div>
+    </section>
+
+    <section id="p-method" role="tabpanel" aria-labelledby="t-method" class="panel" hidden>
+      <div class="card method-card">
+        <h2 class="ch">How risk and uncertainty are scored</h2>
+        <div id="method"></div>
+      </div>
+      <div class="card">
+        <h2 class="ch">Data</h2>
+        <p class="fine0">Positions: terrestrial AIS via Open Waters AIS (contains information from the Open Waters AIS volunteer database) and Fintraffic / digitraffic.fi, license CC 4.0 BY. Weather: Open-Meteo (ECMWF, GFS, ICON; marine models).</p>
+        <button id="csv2" type="button" class="pill">Export fleet as CSV</button>
+      </div>
+    </section>
   </aside>
   <div id="map" class="map" role="region" aria-label="Map of fleet positions and weather"></div>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-<script src="voyage-core.js?v=13"></script>
-<script src="weather-core.js?v=13"></script>
-<script src="scoring.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="voyage-core.js?v=14"></script>
+<script src="weather-core.js?v=14"></script>
+<script src="scoring.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
