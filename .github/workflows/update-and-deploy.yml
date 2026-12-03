@@ -2,7 +2,7 @@ name: Update AIS positions and deploy
 
 on:
   schedule:
-    - cron: '7,17,27,37,47,57 * * * *'   # every 10 min, off the busy :00 slot; GitHub runs it best-effort
+    - cron: '7,17,27,37,47,57 * * * *'   # every 10 min, off the busy :00 slot; GitHub runs it best-effort; registered from the GitHub web editor
   workflow_dispatch:
   push:
     branches: [main]
