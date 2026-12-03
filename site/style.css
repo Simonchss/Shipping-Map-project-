@@ -293,3 +293,4 @@ details[open]>.pill{background:var(--chip-on);color:var(--chip-on-ink);border-co
   .layout.side-off{grid-template-rows:minmax(0,1fr)}
   .layout.side-off .mapwrap{height:calc(100dvh - var(--top-h,110px))}
 }
+.ftoggle b[hidden]{display:none}
