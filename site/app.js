@@ -537,7 +537,6 @@ $('play').addEventListener('click', () => {
 });
 $('open-method').addEventListener('click', () => { $('more-menu').open = false; showTab('method', true); });
 $('open-ops').addEventListener('click', () => { $('more-menu').open = false; showTab('ops', true); });
-$('open-weather').addEventListener('click', () => showTab('weather', true));
 
 // ---------- CSV export ----------
 $('csv').addEventListener('click', () => { $('more-menu').open = false; exportCsv(); });

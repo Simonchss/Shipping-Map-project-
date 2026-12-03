@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -27,23 +27,6 @@
   <div class="brand">
     <h1>Wind Fleet Live</h1>
     <p id="status" class="status">Loading positions…</p>
-  </div>
-  <div class="tools">
-    <div class="scrub" title="Forecast time for the map layers">
-      <button id="play" class="icon" type="button" aria-label="Play forecast"><svg><use href="#i-play"/></svg></button>
-      <input type="range" id="hour" min="0" max="72" step="3" value="0" aria-label="Forecast hour">
-      <output id="hour-out" for="hour">Now</output>
-    </div>
-    <button type="button" class="pill" id="open-weather"><svg><use href="#i-layers"/></svg><span>Layers</span></button>
-    <details class="menu" id="more-menu">
-      <summary class="pill icon-only" aria-label="More"><svg><use href="#i-more"/></svg></summary>
-      <div class="pop">
-        <button id="csv" type="button" class="item">Export fleet as CSV</button>
-        <button id="open-method" type="button" class="item">How scores work</button>
-        <button id="open-ops" type="button" class="item">Operators</button>
-        <p class="fine">Positions: terrestrial AIS via Open Waters AIS (contains information from the Open Waters AIS volunteer database) and Fintraffic / digitraffic.fi, license CC 4.0 BY. Weather: Open-Meteo (ECMWF, GFS, ICON; marine models).</p>
-      </div>
-    </details>
   </div>
 </header>
 <div id="demo" class="demo" hidden>Showing <b>sample positions</b> until the first live AIS update arrives (within about 20 minutes). Weather data is real.</div>
@@ -97,6 +80,15 @@
 
     <section id="p-weather" role="tabpanel" aria-labelledby="t-weather" class="panel" hidden>
       <div class="card">
+        <h2 class="ch">Forecast</h2>
+        <p class="fine0">Steps the map layers and the conditions below through the next 72 h.</p>
+        <div class="scrub" title="Forecast time for the map layers">
+          <button id="play" class="icon" type="button" aria-label="Play forecast"><svg><use href="#i-play"/></svg></button>
+          <input type="range" id="hour" min="0" max="72" step="3" value="0" aria-label="Forecast hour">
+          <output id="hour-out" for="hour">Now</output>
+        </div>
+      </div>
+      <div class="card">
         <h2 class="ch">Map layers</h2>
         <div class="layers" role="group" aria-label="Map layers">
           <label class="sw"><input type="checkbox" data-layer="wind" checked><span>Wind field</span><i></i></label>
@@ -132,6 +124,18 @@
         <button id="csv2" type="button" class="pill">Export fleet as CSV</button>
       </div>
     </section>
+    <footer class="sidefoot">
+      <span class="credit">AIS: Open Waters, Fintraffic · Weather: Open-Meteo</span>
+      <details class="menu up" id="more-menu">
+      <summary class="pill icon-only" aria-label="More options"><svg><use href="#i-more"/></svg></summary>
+      <div class="pop">
+        <button id="csv" type="button" class="item">Export fleet as CSV</button>
+        <button id="open-method" type="button" class="item">How scores work</button>
+        <button id="open-ops" type="button" class="item">Operators</button>
+        <p class="fine">Positions: terrestrial AIS via Open Waters AIS (contains information from the Open Waters AIS volunteer database) and Fintraffic / digitraffic.fi, license CC 4.0 BY. Weather: Open-Meteo (ECMWF, GFS, ICON; marine models).</p>
+      </div>
+      </details>
+    </footer>
   </aside>
   <div class="mapwrap">
     <div id="map" class="map" role="region" aria-label="Map of fleet positions and weather"></div>
@@ -139,9 +143,9 @@
   </div>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-<script src="voyage-core.js?v=16"></script>
-<script src="weather-core.js?v=16"></script>
-<script src="scoring.js?v=16"></script>
-<script src="app.js?v=16"></script>
+<script src="voyage-core.js?v=17"></script>
+<script src="weather-core.js?v=17"></script>
+<script src="scoring.js?v=17"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>
