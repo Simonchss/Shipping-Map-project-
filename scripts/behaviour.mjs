@@ -38,6 +38,7 @@ const read = async (f, d) => { try { return JSON.parse(await readFile(f, 'utf8')
 const fleet = (await read('site/data/fleet.json', { ships: [] })).ships;
 const positions = await read('site/data/positions.json', { ships: {} });
 const ports = (await read('site/data/ports.json', { ports: {} })).ports;
+const weather = await read('site/data/weather.json', { ships: {} });
 if (positions.demo) { console.log('Sample positions: no insights.'); process.exit(0); }
 
 // ---------- previous state ----------
@@ -72,18 +73,26 @@ for (const f of fleet) {
   if (t - last < SAMPLE_EVERY_H * 36e5) continue;
   due.push({ f, p, t });
 }
-let added = 0;
-if (due.length) {
+let added = 0, fromForecast = 0, failed = '';
+const keep = (f, p, t, kn, dir) => {
+  const a = WC.twa(dir, p.cog);
+  if (kn == null || a == null) return false;
+  (st.wind[f.mmsi] ||= []).push([t, +p.sog.toFixed(1), Math.round(Math.abs(a)), +kn.toFixed(1)]);
+  added++; return true;
+};
+// first the forecast this run already computed (its first row is the wind at the ship now: free)
+const rest = due.filter(({ f, p, t }) => {
+  const r = weather.ships?.[f.mmsi]?.rows?.[0];
+  if (!r || r.h !== 0 || Math.abs(r.ts * 1000 - t) > 1.5 * 36e5 || Math.hypot(r.lat - p.lat, WC.wrapLon(r.lon - p.lon)) > 0.3) return true;
+  if (keep(f, p, t, r.kn, r.dir)) { fromForecast++; return false; }
+  return true;
+});
+// then Open-Meteo for the others, gently (one request, one retry)
+if (rest.length) {
   try {
-    const res = await WC.om(WC.FC, due.map(x => [x.p.lat, x.p.lon]), 'hourly=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn&past_days=1&forecast_days=1');
-    due.forEach(({ f, p, t }, i) => {
-      const kn = WC.sample(res[i], 'wind_speed_10m', t / 1000).v, dir = WC.sample(res[i], 'wind_direction_10m', t / 1000, 'dir').v;
-      const a = WC.twa(dir, p.cog);
-      if (kn == null || a == null) return;
-      (st.wind[f.mmsi] ||= []).push([t, +p.sog.toFixed(1), Math.round(Math.abs(a)), +kn.toFixed(1)]);
-      added++;
-    });
-  } catch (e) { console.log(`Wind for samples failed (${e.message}); trying again next run.`); }
+    const res = await WC.om(WC.FC, rest.map(x => [x.p.lat, x.p.lon]), 'hourly=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn&past_days=1&forecast_days=1');
+    rest.forEach(({ f, p, t }, i) => keep(f, p, t, WC.sample(res[i], 'wind_speed_10m', t / 1000).v, WC.sample(res[i], 'wind_direction_10m', t / 1000, 'dir').v));
+  } catch (e) { failed = ` (Open-Meteo: ${e.message}; ${rest.length} ships wait for the next run)`; }
 }
 for (const [k, a] of Object.entries(st.wind)) st.wind[k] = a.filter(x => now - x[0] < KEEP_DAYS * 864e5).slice(-MAX_SAMPLES);
 
@@ -187,4 +196,4 @@ out.totals = { windSamples: Object.values(st.wind).reduce((t, a) => t + a.length
 await writeFile(OUT_STATE, JSON.stringify(st));
 await writeFile(OUT_PUBLIC, JSON.stringify(out));
 const ready = Object.values(out.wind).filter(x => x.verdict).length, readyP = Object.values(out.ports).filter(x => x.verdict).length;
-console.log(`Insights: +${added} wind samples (${out.totals.windSamples} total, ${ready} ships scored), +${visitsAdded} port visits (${out.totals.visits} total, ${readyP} ships screened).`);
+console.log(`Insights: +${added} wind samples, ${fromForecast} from this run's forecast${failed} (${out.totals.windSamples} total, ${ready} ships scored), +${visitsAdded} port visits (${out.totals.visits} total, ${readyP} ships screened).`);
