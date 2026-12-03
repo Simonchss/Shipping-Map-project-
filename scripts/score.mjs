@@ -9,6 +9,11 @@
 //   ES    energy score, its 2-D analogue, by Monte Carlo             (positions)
 //   Brier (p − outcome)² for the yes/no "rough" probability at each forecast hour
 // All are negatively oriented: lower is better. Running values are exponentially weighted means.
+// Plain-language companions (not used for calibration):
+//   bias   mean of (observed − forecast): > 0 means the forecast runs low
+//   ae     mean absolute error;  in80 share inside the 80 % band;  hit50 / hit90 share inside those circles
+//   sep    squared error of persistence ("conditions stay as at issue time"), for a skill score
+//   ev, tp, fn, fp  rough-weather hours: observed, warned & happened, missed, false alarm (warned = p ≥ 50 %)
 //
 // What is checked
 //   Positions: the forecast made from a ship's earlier fix (≥ SCORE_MIN_GAP_H before) is compared
@@ -91,6 +96,12 @@ function add(acc, obs) {
   const a = Math.max(1 / acc.n, ALPHA_MIN);
   for (const [k, v] of Object.entries(obs)) acc[k] = acc[k] == null ? v : acc[k] + a * (v - acc[k]);
 }
+// plain-language companions for one forecast value: bias, absolute error, 80 % band, rough-weather warning outcome
+const Z80 = 1.2816;
+const plain = (y, mu, sd, p, hit) => {
+  const warned = p >= 0.5 ? 1 : 0;
+  return { bias: y - mu, ae: Math.abs(y - mu), in80: Math.abs(y - mu) <= Z80 * sd ? 1 : 0, ev: hit, tp: warned & hit, fn: (1 - warned) & hit, fp: warned & (1 - hit) };
+};
 const counts = { pos: 0, wind: 0, wave: 0 };
 
 // ---------- positions ----------
@@ -110,7 +121,7 @@ for (const f of fleet) {
         const ey = (p.lat - e.est[0]) * 60, ex = (WC.wrapLon(p.lon - e.est[1])) * 60 * Math.cos((p.lat + e.est[0]) * Math.PI / 360);
         const d2 = ex * ex + ey * ey;
         if (Math.sqrt(d2) <= MAX_POS_ERR_NM) {
-          add(st.stats.pos, { se: d2, dss: 2 * Math.log(sd * sd) + d2 / (sd * sd), es: energyScore(ex, ey, sd), hit90: Math.sqrt(d2) <= B.R90 * sd ? 1 : 0, z2: d2 / (sdRaw * sdRaw) / 2 });
+          add(st.stats.pos, { se: d2, dss: 2 * Math.log(sd * sd) + d2 / (sd * sd), es: energyScore(ex, ey, sd), hit90: Math.sqrt(d2) <= B.R90 * sd ? 1 : 0, hit50: Math.sqrt(d2) <= 1.1774 * sd ? 1 : 0, ae: Math.sqrt(d2), gapH: dtH, z2: d2 / (sdRaw * sdRaw) / 2 });
           counts.pos++;
         }
       }
@@ -138,13 +149,17 @@ for (const [id, d] of Object.entries(weather.ships || {})) {
         if (mu != null && mu >= 0 && yW >= 0) {
           const sdRaw = B.windSdRaw(h, spread), sd = sdRaw * B.calibration.wind[b];
           const p = 1 - B.Phi((B.WIND_LIMIT_KN - mu) / sd), hit = yW >= B.WIND_LIMIT_KN ? 1 : 0;
-          add(st.stats.wind[b] ||= {}, { se: (yW - mu) ** 2, dss: dss1(yW, mu, sd), crps: crpsNormal(yW, mu, sd), brier: (p - hit) ** 2, z2: ((yW - mu) / sdRaw) ** 2 });
+          const acc = st.stats.wind[b] ||= {};
+          add(acc, { se: (yW - mu) ** 2, dss: dss1(yW, mu, sd), crps: crpsNormal(yW, mu, sd), brier: (p - hit) ** 2, z2: ((yW - mu) / sdRaw) ** 2, ...plain(yW, mu, sd, p, hit) });
+          if (fcst.obs0?.[0] != null) add(acc.skill ||= {}, { se: (yW - mu) ** 2, sep: (yW - fcst.obs0[0]) ** 2 });
           counts.wind++;
         }
         if (wave != null && o.wave != null) {
           const sdRaw = B.waveSdRaw(wave, h), sd = sdRaw * B.calibration.wave[b];
           const p = 1 - B.Phi((lim - wave) / sd), hit = o.wave >= lim ? 1 : 0;
-          add(st.stats.wave[b] ||= {}, { se: (o.wave - wave) ** 2, dss: dss1(o.wave, wave, sd), crps: crpsNormal(o.wave, wave, sd), brier: (p - hit) ** 2, z2: ((o.wave - wave) / sdRaw) ** 2 });
+          const acc = st.stats.wave[b] ||= {};
+          add(acc, { se: (o.wave - wave) ** 2, dss: dss1(o.wave, wave, sd), crps: crpsNormal(o.wave, wave, sd), brier: (p - hit) ** 2, z2: ((o.wave - wave) / sdRaw) ** 2, ...plain(o.wave, wave, sd, p, hit) });
+          if (fcst.obs0?.[1] != null) add(acc.skill ||= {}, { se: (o.wave - wave) ** 2, sep: (o.wave - fcst.obs0[1]) ** 2 });
           counts.wave++;
         }
         fcst.rows[i] = null;
@@ -154,7 +169,7 @@ for (const [id, d] of Object.entries(weather.ships || {})) {
     const last = list.reduce((m, x) => Math.max(m, x.gen), 0);
     if (o.ts - last >= FC_EVERY_H * 3600) {
       const r2 = v => (v == null ? null : Math.round(v * 100) / 100);
-      list.push({ gen: o.ts, rows: rows.filter(r => r.h > 0).map(r => [r.ts, r.h, r2(r.lat), r2(r.lon), r2(B.effWind(r)), r2(r.spread), r2(r.wave)]) });
+      list.push({ gen: o.ts, obs0: [r2(B.effWind(o)), r2(o.wave)], rows: rows.filter(r => r.h > 0).map(r => [r.ts, r.h, r2(r.lat), r2(r.lon), r2(B.effWind(r)), r2(r.spread), r2(r.wave)]) });
     }
   }
   st.fc[id] = list;

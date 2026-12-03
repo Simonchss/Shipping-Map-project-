@@ -49,15 +49,21 @@ globalThis.Bayes = (() => {
   const BANDS = [[0, 'Low', '#2a9d6f'], [0.10, 'Moderate', '#c98a1b'], [0.30, 'High', '#e0572e'], [0.60, 'Severe', '#a8326e']];
   const band = p => { let b = BANDS[0]; for (const x of BANDS) if (p >= x[0]) b = x; return { label: b[1], color: b[2] }; };
 
+  // chance that one forecast hour is rough for this ship, and what drives it
+  function hourRisk(ship, r, { berthed }) {
+    const windLim = berthed ? BERTHED_WIND_LIMIT_KN : WIND_LIMIT_KN, waveLim = waveLimit(ship.loa);
+    const eff = effWind(r);
+    const pw = eff >= 0 ? pAbove(windLim, eff, windSd(r.h, r.spread)) : 0;
+    const pv = !berthed && r.wave != null ? pAbove(waveLim, r.wave, waveSd(r.wave, r.h)) : 0;
+    const p = 1 - (1 - pw) * (1 - pv);
+    return { p, pw, pv, driver: pv > pw ? 'waves' : 'wind', wind: eff, wave: r.wave, windLimit: windLim, waveLimit: berthed ? null : waveLim, ...band(p) };
+  }
   function weather(ship, rows, { berthed }) {
     const windLim = berthed ? BERTHED_WIND_LIMIT_KN : WIND_LIMIT_KN, waveLim = waveLimit(ship.loa);
     const blocks = new Map();
     let peak = { p: -1 };
     for (const r of rows.filter(x => x.h <= HORIZON_H)) {
-      const eff = effWind(r);
-      const pw = eff >= 0 ? pAbove(windLim, eff, windSd(r.h, r.spread)) : 0;
-      const pv = !berthed && r.wave != null ? pAbove(waveLim, r.wave, waveSd(r.wave, r.h)) : 0;
-      const p = 1 - (1 - pw) * (1 - pv);
+      const { p, pw, pv, wind: eff } = hourRisk(ship, r, { berthed });
       const k = Math.floor(r.h / 12);
       blocks.set(k, Math.max(blocks.get(k) ?? 0, p));
       if (p > peak.p) peak = { p, h: r.h, ts: r.ts, driver: pv > pw ? 'waves' : 'wind', wind: eff, wave: r.wave };
@@ -132,5 +138,5 @@ globalThis.Bayes = (() => {
     ${checksHtml(sc)}
     <p class="fine0">Weather is forecast along the ship's current heading, not its voyage plan. A guide, not a replacement for weather routing or the captain's judgement.</p>`;
 
-  return { weather, position, speed, eta, methodHtml, setCalibration, bucket, BUCKETS, posSigmaRaw, windSdRaw, waveSdRaw, effWind, Phi, R90, HORIZON_H, WIND_LIMIT_KN, waveLimit, get calibration() { return CAL; } };
+  return { weather, hourRisk, BANDS, position, speed, eta, methodHtml, setCalibration, bucket, BUCKETS, posSigmaRaw, windSdRaw, waveSdRaw, effWind, Phi, R90, HORIZON_H, WIND_LIMIT_KN, waveLimit, get calibration() { return CAL; } };
 })();

@@ -17,13 +17,13 @@ Live 3D globe of 83 low-emission ships (16 wind-powered, 67 battery-electric / b
 
 - `site/index.html`: header (title + status), sidebar with tabs Fleet / Weather / Operators / Method, collapsible filters, footer with the ⋯ menu, map.
 - Map: MapLibre GL 5 globe with Esri World Imagery; ships, ports and weather arrows are HTML markers, lines and areas are GeoJSON layers (`put(name, features)`).
-- `site/app.js`: all UI. Key functions: `loadFleet`, `loadPositions`, `loadWeather` (merges the shared forecast and fetches only missing or moved ships), `renderList`, `renderShips`, `hoverCard`, `renderDetail`, `select`, `showTab`, `setSide` (map-only mode), `setFiltersOpen`, `renderWeatherTab`, `renderOpsTab`, `exportCsv`.
+- `site/app.js`: all UI. Key functions: `loadFleet`, `loadPositions`, `loadWeather` (merges the shared forecast and fetches only missing or moved ships), `renderList`, `renderShips`, `hoverCard`, `renderDetail`, `select`, `showTab`, `setSide` (map-only mode), `setFiltersOpen`, `renderWeatherTab`, `renderOpsTab`, `exportCsv`, and the per-ship outlook: `outlook` (6-hourly rough chance from `Bayes.hourRisk`), `consequence` (plain-language effect by ship role: offshore, ferry, tug, wind, cargo), `strip`. Ship rings follow the forecast-time slider.
 - `site/bayes.js` (predictions and the Method tab text), `site/scoring.js` (small helpers only), `site/weather-core.js`, `site/voyage-core.js`: shared by the browser and the Node scripts (attach to `globalThis`).
 - `site/data/fleet.json` (ships), `operators.json` (operators with source links), `voyages.json` (operator schedules), `ports.json` (port gazetteer + aliases for AIS destinations).
 
 ## Conventions
 
-- After changing any file in `site/`, bump the `?v=N` on all asset links in `site/index.html` (currently `v=21`) so browsers load the new version.
+- After changing any file in `site/`, bump the `?v=N` on all asset links in `site/index.html` (currently `v=22`) so browsers load the new version.
 - Adding a ship: append to `fleet.json` with a verified MMSI (match name, flag, type and length, plus IMO, via `https://ais.openwaters.io/v1/vessels?q=NAME&max_age=all`), add its operator to `operators.json` with a source URL for the battery or wind installation, and push.
 - Unrecognised AIS destinations show as raw text: add the port (UN/LOCODE, name, lat/lon, aliases) to `ports.json`.
 - Test locally with `cd site && python3 -m http.server 8000`, then check the live site after the Actions run finishes.

@@ -159,13 +159,19 @@ function padMap() {
 }
 addEventListener('resize', padMap);
 
-$('wind-scale').innerHTML = WIND.map(([t, c]) => `<span style="background:${c}">${t}</span>`).join('');
-$('wave-scale').innerHTML = WAVE.map(([t, c], i) => `<span style="background:${c};color:${i > 3 ? '#fff' : '#0b2a36'}">${t}</span>`).join('');
+// slim stepped colour bars with the bin edges underneath
+const scaleBar = (steps, plus) => {
+  const n = steps.length, stops = steps.map(([, c], i) => `${c} ${(i / n * 100).toFixed(2)}% ${((i + 1) / n * 100).toFixed(2)}%`).join(',');
+  return `<b style="background:linear-gradient(90deg,${stops})"></b><span>${steps.map(([t], i) => `<i>${t}${i === n - 1 ? plus : ''}</i>`).join('')}</span>`;
+};
+$('wind-scale').innerHTML = scaleBar(WIND, '+');
+$('wave-scale').innerHTML = scaleBar(WAVE, '+');
 $('method').innerHTML = BY.methodHtml(null);
 // Forecast checks from scripts/score.mjs: their calibration factors re-size every uncertainty.
 async function loadScores() {
   try { const r = await fetch(`data/scores.json?t=${Date.now()}`); if (r.ok) { S.scores = await r.json(); BY.setCalibration(S.scores.calib); } } catch {}
   $('method').innerHTML = BY.methodHtml(S.scores);
+  if (S.tab === 'weather') renderWeatherTab();
 }
 
 // ---------- data ----------
@@ -203,17 +209,15 @@ async function loadWeather() {
   } catch {}
   // Ships missing from the shared forecast, or that moved away from where it was computed, are fetched here.
   const stale = fixed().filter(f => { const r0 = data?.ships?.[f.mmsi]?.rows?.[0], e = S.unc[f.mmsi].est; return !r0 || Math.hypot(r0.lat - e[0], r0.lon - e[1]) >= 1.5; });
-  if (stale.length) {
-    const items = stale.map(f => { const p = S.pos[f.mmsi], u = S.unc[f.mmsi], v = S.voy[f.mmsi]; return { mmsi: f.mmsi, start: u.est, moving: u.moving, cog: p.cog, sog: p.sog, dest: u.toDest && v?.to ? [v.to.lat, v.to.lon] : null }; });
-    try {
-      const part = await WC.shipWeather(items);
-      if (data) { data = { ...data, ships: { ...data.ships, ...part.ships } }; source = 'shared+browser'; }
-      else { data = part; source = 'browser'; }
-    } catch (e) { console.warn('Weather failed', e); if (!data) return; }
-  }
-  S.wx = data.ships || {};
-  S.wxMeta = { generatedAt: Date.parse(data.generatedAt), multiModel: data.multiModel, source };
-  scoreAll();
+  const apply = (d, source) => { S.wx = d.ships || {}; S.wxMeta = { generatedAt: Date.parse(d.generatedAt), multiModel: d.multiModel, source }; scoreAll(); };
+  if (!stale.length) { if (data) apply(data, source); return; }
+  const items = stale.map(f => { const p = S.pos[f.mmsi], u = S.unc[f.mmsi], v = S.voy[f.mmsi]; return { mmsi: f.mmsi, start: u.est, moving: u.moving, cog: p.cog, sog: p.sog, dest: u.toDest && v?.to ? [v.to.lat, v.to.lon] : null }; });
+  const extra = WC.shipWeather(items).then(part => {
+    if (data) apply({ ...data, ships: { ...data.ships, ...part.ships } }, 'shared+browser'); else apply(part, 'browser');
+  }).catch(e => console.warn('Weather failed', e));
+  // show the shared forecast at once; ships fetched here (slow when Open-Meteo is busy) are added when they arrive
+  if (data) { apply(data, source); extra.then(() => { renderAll(); renderWeatherTab(); }); return; }
+  await extra;
 }
 function scoreAll() {
   for (const f of fixed()) {
@@ -283,6 +287,69 @@ const badge = (name, sc) => !sc ? '' : name === 'risk'
   ? `<span class="badge" style="--b:${sc.color}" title="${esc(sc.score)}% chance of rough weather in the next 3 days"><b>${esc(sc.score)}%</b>rough weather</span>`
   : `<span class="badge" style="--b:${sc.color}" title="Where the ship is now, 90% sure"><b>±${esc(nmTxt(sc.radiusNm))}</b>nm position</span>`;
 
+// ---------- outlook: what the next 72 h of forecast mean for this ship ----------
+const ROUGH_P = 0.3; // a forecast hour counts as rough from a 30 % chance (the "High" band)
+function roleOf(f) {
+  const r = `${f.rig || ''} ${f.type || ''}`.toLowerCase();
+  if (WIND_TECH.has(f.tech)) return 'wind';
+  if (/supply|offshore|psv|service operation|wind farm/.test(r)) return 'offshore';
+  if (/tug/.test(r)) return 'tug';
+  if (/ferry|passenger|car and|ro-?pax|truck/.test(r)) return 'ferry';
+  return 'cargo';
+}
+function outlook(f) {
+  const d = S.wx[f.mmsi];
+  if (!d?.rows?.length) return null;
+  const berthed = !d.moving;
+  const hrs = d.rows.filter(r => r.h <= SC.HORIZON_H).map(r => ({ r, ...BY.hourRisk(f, r, { berthed }) }));
+  let spell = null;
+  const i0 = hrs.findIndex(x => x.p >= ROUGH_P);
+  if (i0 >= 0) {
+    let i1 = i0; while (i1 + 1 < hrs.length && hrs[i1 + 1].p >= ROUGH_P) i1++;
+    const pk = hrs.slice(i0, i1 + 1).reduce((m, x) => (x.p > m.p ? x : m));
+    spell = { from: hrs[i0].r, hours: Math.min(SC.HORIZON_H - hrs[i0].r.h, hrs[i1].r.h - hrs[i0].r.h + 6), toEnd: i1 === hrs.length - 1, pk };
+  }
+  const peak = hrs.reduce((m, x) => (x.p > m.p ? x : m));
+  const good = d.moving && WIND_TECH.has(f.tech) ? hrs.filter(x => goodSailing(x.r.kn, x.r.a)).length * 6 : null;
+  const fog = hrs.find(x => x.r.vis != null && x.r.vis < 1852 && d.moving);
+  return { f, hrs, berthed, moving: d.moving, spell, peak, good, fog, role: roleOf(f) };
+}
+const atTxt = r => (r.h ? when(r.ts) : 'now');
+// the plain-language consequence for this kind of ship
+function impactTxt(o) {
+  const { role, berthed, spell } = o, why = spell.pk.driver;
+  if (role === 'offshore') return why === 'waves' ? 'offshore cargo and crane work likely on hold' : 'deck work and transfers likely limited';
+  if (role === 'ferry') return 'crossings may be delayed or cancelled';
+  if (role === 'tug') return 'towage and harbour work may be restricted';
+  if (berthed) return 'departure may be held in port';
+  if (role === 'wind') return 'sails likely reduced, slower progress';
+  return 'expect speed loss; arrival may slip';
+}
+function consequence(o) {
+  if (!o) return null;
+  const { spell, peak, f } = o;
+  if (spell) {
+    const pk = spell.pk, lim = pk.driver === 'waves'
+      ? `waves ${fmt(pk.wave, 1)} m, limit ${fmt(pk.waveLimit, 1)} m for a ${fmt(f.loa)} m ship`
+      : `wind ${fmt(pk.wind)} kn, limit ${fmt(pk.windLimit)} kn${o.berthed ? ' at berth' : ''}`;
+    return { color: pk.color, head: `Rough ${spell.from.h ? `from ${atTxt(spell.from)}` : 'now'}${spell.toEnd ? (spell.from.h ? ' onward' : ', all 3 days') : spell.hours > 6 ? `, ~${spell.hours} h` : ''}`, impact: impactTxt(o), why: lim };
+  }
+  if (peak.p >= 0.1) return { color: peak.color, head: `Watch ${atTxt(peak.r)}`, impact: `${Math.round(peak.p * 100)}% chance of rough ${peak.driver}`, why: peak.driver === 'waves' ? `waves up to ${fmt(peak.wave, 1)} m` : `wind up to ${fmt(peak.wind)} kn` };
+  if (o.fog) return { color: '#7d8f96', head: `Fog ${atTxt(o.fog.r)}`, impact: 'reduced speed likely', why: `visibility ${visTxt(o.fog.r.vis)}` };
+  if (o.good != null) return { color: '#2a9d6f', head: o.good >= 12 ? `Good sailing wind ~${o.good} h` : 'Fine, light winds', impact: o.good >= 12 ? 'of the next 72 h' : 'mostly on engine', why: '' };
+  return { color: '#2a9d6f', head: 'Fine next 3 days', impact: '', why: '' };
+}
+// 6-hourly strip coloured by this ship's chance of rough weather; the forecast-hour cursor is outlined
+function strip(o, ticks = false) {
+  if (!o) return '';
+  const cur = S.hour ? Math.round(S.hour / 6) : -1;
+  return `<div class="olk">${o.hrs.map((x, i) => `<i class="${i === cur ? 'cur' : ''}" style="--c:${x.color};--a:${Math.round(35 + 65 * Math.min(1, x.p / 0.6))}%" title="${esc(atTxt(x.r))}: wind ${esc(fmt(x.wind))} kn${x.wave != null ? `, sea ${esc(fmt(x.wave, 1))} m` : ''} · ${esc(Math.max(1, Math.round(x.p * 100)))}% rough"></i>`).join('')}</div>${ticks ? '<div class="olt"><span>now</span><span>+24 h</span><span>+48 h</span><span>+72 h</span></div>' : ''}`;
+}
+function csqLine(o, full = false) {
+  const c = consequence(o);
+  if (!c) return '';
+  return `<div class="csq" style="--c:${c.color}"><b>${esc(c.head)}</b>${c.impact ? ` · ${esc(c.impact)}` : ''}${full && c.why ? `<small>${esc(c.why)}</small>` : ''}</div>`;
+}
 function voyLine(v) {
   if (!v) return '';
   if (!v.to) return v.raw ? `<div class="voy" title="AIS destination not recognised">→ ${esc(v.raw)}</div>` : '';
@@ -302,6 +369,7 @@ function shipCard(f) {
     <div class="op">${esc(opOf(f).name)} · ${moving ? `${esc(fmt(p.sog, 1))} kn ${esc(compass(p.cog))}` : esc(p.navStatus || 'Stationary')}</div>
     ${voyLine(S.voy[f.mmsi])}
     <div class="scores">${badge('risk', S.risk[f.mmsi])}${badge('uncertainty', u)}</div>
+    ${(o => (o ? `<div class="olw">${strip(o)}${csqLine(o)}</div>` : ''))(outlook(f))}
     ${n ? `<div class="wx">
       <span>${n.kn != null ? arrowSvg(n.dir, stepColor(WIND, n.kn)) : ''}${esc(fmt(n.kn))}<small>kn</small>${n.spread != null ? `<em>±${esc(fmt(n.spread / 2))}</em>` : ''}</span>
       <span><i>gust</i>${esc(fmt(n.gust))}</span>
@@ -327,7 +395,9 @@ function renderList() {
 function shipIcon(f, p) {
   const sel = S.selected === f.mmsi, stale = Date.now() - fixTime(p) > 12 * 36e5;
   const col = sel ? SEL : stale ? '#7d8a90' : '#f4f7f8';
-  const ring = S.risk[f.mmsi]?.color || 'rgba(255,255,255,.55)';
+  // ring: chance of rough weather over 72 h, or at the forecast hour while the time slider is moved
+  const d = S.wx[f.mmsi], r = S.hour && d?.rows ? rowAt(d.rows, S.hour) : null;
+  const ring = (r ? BY.hourRisk(f, r, { berthed: !d.moving }).color : S.risk[f.mmsi]?.color) || 'rgba(255,255,255,.55)';
   const h = headingOf(p);
   const body = h == null || !S.unc[f.mmsi]?.moving
     ? `<circle cx="14" cy="14" r="5.5" fill="${col}" stroke="#05080b" stroke-width="1.5"/>`
@@ -349,6 +419,7 @@ function hoverCard(f, pinned = false) {
     <div class="hc-op">${esc(opOf(f).name)} · ${esc(status)}</div>
     ${voyLine(S.voy[f.mmsi])}
     <div class="scores">${badge('risk', S.risk[f.mmsi])}${badge('uncertainty', u)}</div>
+    ${(o => (o ? `<div class="olw">${strip(o, true)}${csqLine(o, true)}</div>` : ''))(outlook(f))}
     <div class="hc-wx">${wx}</div>
     <div class="hc-ft">Last fix ${esc(ago(Date.now() - fixTime(p)))}${p.source ? ` · ${esc(p.source)}` : ''}${pinned ? '' : '<br><span>Click for details</span>'}</div>
   </div>`;
@@ -422,8 +493,9 @@ function renderDetail() {
   if (!f || !p || p.lat == null) { box.hidden = true; return; }
   box.hidden = false;
   const u = S.unc[f.mmsi], rk = S.risk[f.mmsi], d = S.wx[f.mmsi];
-  const v = S.voy[f.mmsi];
+  const v = S.voy[f.mmsi], ol = outlook(f);
   const head = `<div class="dhead"><div><h2>${esc(f.name)}</h2><p class="sub"><button type="button" class="oplink" data-op="${esc(f.operatorId)}">${esc(opOf(f).name)}</button> · ${esc(f.rig)} · ${esc(f.loa)} m · MMSI ${esc(f.mmsi)}${p.source ? ` · AIS via ${esc(p.source)}` : ''}</p></div><button class="icon close" type="button" aria-label="Close details"><svg><use href="#i-close"/></svg></button></div>`
+    + (ol ? `<section class="olblock"><h3 class="ch3">Next 3 days for this ship</h3>${strip(ol, true)}${csqLine(ol, true)}</section>` : '')
     + voyageBlock(f, p, v);
   const warn = d?.pressureDrop12h != null && d.pressureDrop12h >= SC.PRESSURE_DROP ? `<p class="warn">Pressure falling ${esc(fmt(d.pressureDrop12h, 1))} hPa in 12 h along the route: a deepening low.</p>` : '';
   if (!d?.rows) { box.innerHTML = head + `<div class="sgrid">${uncBlock(u)}</div><p class="sub">Forecast loading…</p>` + operatorBlock(f); return; }
@@ -584,7 +656,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') for (const m
 function setHour(h) {
   S.hour = h; $('hour').value = h;
   $('hour-out').textContent = h ? `${when(Date.now() / 1000 + h * 3600)} · +${h} h` : 'Now';
-  drawGrid(); drawCursor();
+  drawGrid(); drawCursor(); renderShips(); if (S.selected) renderDetail();
   if (S.tab === 'weather') renderWeatherTab();
 }
 $('hour').max = SC.HORIZON_H;
@@ -693,24 +765,28 @@ $('fsum').addEventListener('click', e => {
 setFiltersOpen(store.get('wfl.filtersOpen', !matchMedia('(max-width: 760px)').matches));
 
 // ---------- weather tab: fleet conditions at the scrubber's forecast hour ----------
-const BANDS = [[0, 'Light', '0–10'], [11, 'Moderate', '11–16'], [17, 'Fresh', '17–21'], [22, 'Strong', '22–27'], [28, 'Near gale', '28–33'], [34, 'Gale', '34–40'], [41, 'Storm', '41+']];
 const effWind = r => (r?.kn == null ? null : Math.max(r.kn, 0.75 * (r.gust ?? 0)));
 const rowAt = (rows, h) => rows?.reduce((b, r) => (b == null || Math.abs(r.h - h) < Math.abs(b.h - h) ? r : b), null);
+// 72 h wind sparkline: area under the effective wind, dashed near-gale line, marker at the forecast hour
+function spark(rows, hour, W = 96, H = 28) {
+  const pts = rows.filter(r => r.h <= 72 && effWind(r) != null);
+  if (pts.length < 2) return '<svg class="spk"></svg>';
+  const top = Math.max(36, ...pts.map(effWind)) * 1.08, x = h => (h / 72) * W, y = v => H - (v / top) * H;
+  const line = pts.map(r => `${x(r.h).toFixed(1)},${y(effWind(r)).toFixed(1)}`).join(' ');
+  const id = `g${Math.random().toString(36).slice(2, 8)}`, c = stepColor(WIND, Math.max(...pts.map(effWind)));
+  return `<svg class="spk" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".45"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient></defs>
+    <polygon points="0,${H} ${line} ${x(pts.at(-1).h).toFixed(1)},${H}" fill="url(#${id})"/>
+    <polyline points="${line}" fill="none" stroke="${c}" stroke-width="1.5" stroke-linejoin="round"/>
+    <line x1="0" x2="${W}" y1="${y(28).toFixed(1)}" y2="${y(28).toFixed(1)}" stroke="rgba(255,255,255,.3)" stroke-dasharray="2 3"/>
+    <line x1="${x(hour).toFixed(1)}" x2="${x(hour).toFixed(1)}" y1="0" y2="${H}" stroke="rgba(255,255,255,.55)"/>
+  </svg>`;
+}
 function renderWeatherTab(list = visibleShips()) {
   const el = $('wx-cond'); if (!el || S.tab !== 'weather') return;
   const ships = list.filter(f => S.wx[f.mmsi]?.rows?.length);
-  if (!ships.length) { el.innerHTML = `<div class="card"><p class="mute">${S.wxMeta ? 'No weather for the ships in view.' : 'Weather loading…'}</p></div>`; return; }
-  const h = S.hour, at = ships.map(f => ({ f, r: rowAt(S.wx[f.mmsi].rows, h), d: S.wx[f.mmsi] }));
-  const when = h ? `+${h} h` : 'now';
-  const under = a => a.d.moving;
-  const tiles = [
-    ['Gale or stronger', at.filter(a => effWind(a.r) >= 34).length, '≥ 34 kn effective wind', '#a8326e'],
-    ['Rough seas', at.filter(a => under(a) && a.r.wave >= 2.5).length, '≥ 2.5 m waves, under way', '#4a7fbf'],
-    ['Poor visibility', at.filter(a => under(a) && a.r.vis != null && a.r.vis < 1852).length, '< 1 nm, under way', '#7d8f96'],
-    ['Pressure falling', at.filter(a => a.d.pressureDrop12h >= 5).length, '≥ 5 hPa in 12 h', '#c98a1b'],
-  ];
-  const counts = BANDS.map((b, i) => at.filter(a => { const w = effWind(a.r); return w != null && w >= b[0] && (i === BANDS.length - 1 || w < BANDS[i + 1][0]); }).length);
-  const total = counts.reduce((a, b) => a + b, 0) || 1;
+  if (!ships.length) { el.innerHTML = `<div class="card"><p class="mute">${S.wxMeta ? 'No weather for the ships in view.' : 'Weather loading…'}</p></div>${forecastChecksCard()}`; return; }
+  const h = S.hour;
   const peak = ships.map(f => {
     const rows = S.wx[f.mmsi].rows;
     const w = rows.reduce((m, r) => (effWind(r) != null && (!m || effWind(r) > effWind(m)) ? r : m), null);
@@ -720,20 +796,62 @@ function renderWeatherTab(list = visibleShips()) {
   const dt = r => (r.h ? `+${r.h} h` : 'now');
   el.innerHTML = `
     <div class="card">
-      <h2 class="ch">Conditions ${esc(when)} <span class="mute">· ${esc(ships.length)} ship${ships.length === 1 ? '' : 's'}${list.length < S.fleet.length ? ' matching filters' : ''}</span></h2>
-      <p class="fine0">Follows the forecast bar above.</p>
-      <div class="tiles">${tiles.map(([t, n, sub, c]) => `<div class="tile${n ? ' on' : ''}" style="--b:${c}"><b>${esc(n)}</b><span>${esc(t)}</span><small>${esc(sub)}</small></div>`).join('')}</div>
-      <h3 class="ch3">Wind across the fleet</h3>
-      <div class="dist" role="img" aria-label="${esc(BANDS.map((b, i) => `${b[1]} ${counts[i]}`).join(', '))}">${BANDS.map((b, i) => counts[i] ? `<span style="flex:${counts[i] / total};background:${stepColor(WIND, b[0])}" title="${esc(b[1])} (${esc(b[2])} kn): ${esc(counts[i])}"></span>` : '').join('')}</div>
-      <ul class="dkey">${BANDS.map((b, i) => `<li><i style="background:${stepColor(WIND, b[0])}"></i>${esc(b[1])} <span>${esc(b[2])} kn</span><b>${esc(counts[i])}</b></li>`).join('')}</ul>
-    </div>
-    <div class="card">
-      <h2 class="ch">Toughest weather, next 72 h</h2>
+      <div class="wxhead"><h2 class="ch">Toughest weather</h2><span>${esc(ships.length)} ship${ships.length === 1 ? '' : 's'}${list.length < S.fleet.length ? ' in filter' : ''} · next 72 h</span></div>
       <ol class="tough">${peak.map(({ f, w, wave }) => `<li><button type="button" class="tship" data-m="${esc(f.mmsi)}">
-        <span class="tn">${esc(f.name)}<span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span></span>
-        <span class="tv">${arrowSvg(w.dir, stepColor(WIND, w.kn ?? 0), 12)}<b>${esc(fmt(w.kn))}</b> kn${w.gust != null ? `, gust ${esc(fmt(w.gust))}` : ''} <i>${esc(dt(w))}</i>${wave ? ` · sea <b>${esc(fmt(wave.wave, 1))}</b> m <i>${esc(dt(wave))}</i>` : ''}</span>
-        ${S.risk[f.mmsi] ? badge('risk', S.risk[f.mmsi]) : ''}</button></li>`).join('')}</ol>
-    </div>`;
+        <span class="tn">${esc(f.name)}</span>
+        <span class="tm">${(c => (c ? `<em style="color:${c.color}">${esc(c.head)}</em>${c.impact ? ` · ${esc(c.impact)}` : ''}` : ''))(consequence(outlook(f)))}</span>
+        ${spark(S.wx[f.mmsi].rows, h)}
+        <span class="tpk" style="color:${stepColor(WIND, effWind(w))}"><b>${esc(fmt(effWind(w)))}</b> kn<i>${esc(dt(w))}</i></span>
+      </button></li>`).join('')}</ol>
+    </div>
+    ${forecastChecksCard()}`;
+}
+
+// how well past forecasts matched what happened (scripts/score.mjs → data/scores.json)
+function forecastChecksCard() {
+  const sc = S.scores, st = sc?.stats || {}, min = sc?.minChecks ?? 20;
+  const B = BY.BUCKETS.map(([, b]) => b), ahead = b => b.replace('h', '').replace('-', '–') + ' h';
+  const has = o => B.some(b => o?.[b]?.n);
+  if (!has(st.wind) && !has(st.wave)) return `<div class="card"><div class="wxhead"><h2 class="ch">Forecast accuracy</h2></div><p class="fine0">Checking has started: each forecast is compared with the conditions the ship later met, and results appear here within a few hours.</p></div>`;
+  const pct = v => (v == null ? '–' : `${Math.round(v * 100)}%`);
+  const sgn = (v, d) => { if (v == null) return '–'; const r = Number(v.toFixed(d)); return `${r > 0 ? '+' : r < 0 ? '−' : '±'}${Math.abs(r).toFixed(d)}`; };
+  const skill = x => (x?.skill?.n >= 5 && x.skill.sep > 0 ? 1 - Math.sqrt(x.skill.se / x.skill.sep) : null);
+  const tuned = (x, k) => (!x?.n ? '' : x.n < min ? `<span class="mute">${esc(x.n)}/${esc(min)}</span>` : Math.abs(k - 1) < 0.05 ? '<span class="ok">ok</span>' : `×${esc(k.toFixed(1))}`);
+  const cls = (v, good, bad) => (v == null ? '' : v >= good ? 'ok' : v <= bad ? 'bad' : '');
+  const table = (o, cal, unit, d) => {
+    const rows = B.filter(b => o?.[b]?.n);
+    if (!rows.length) return '<p class="fine0">No checks yet.</p>';
+    return `<table class="chk">
+      <thead><tr><th>Ahead</th><th title="Root-mean-square error">Miss</th><th title="Mean of observed − forecast: + means the forecast ran low">Bias</th><th title="Share of observations inside the 80% band; target 80%">In 80%</th><th title="Error reduction compared with assuming conditions stay as they were">Skill</th><th title="Uncertainty factor learned from the checks">Tuned</th></tr></thead>
+      <tbody>${rows.map(b => { const x = o[b], sk = skill(x); return `<tr>
+        <td>${esc(ahead(b))}<small>${esc(x.n)}</small></td>
+        <td>±${esc(Math.sqrt(x.se).toFixed(d))}<small>${unit}</small></td>
+        <td>${esc(sgn(x.bias, d))}</td>
+        <td class="${x.in80 == null ? '' : Math.abs(x.in80 - 0.8) <= 0.07 ? 'ok' : 'off'}">${esc(pct(x.in80))}</td>
+        <td class="${cls(sk, 0.1, 0)}">${sk == null ? '–' : esc(`${sk >= 0 ? '+' : '−'}${Math.round(Math.abs(sk) * 100)}%`)}</td>
+        <td>${tuned(x, cal?.[b] ?? 1)}</td></tr>`; }).join('')}</tbody></table>`;
+  };
+  // headline: wind about a day ahead when available, else the nearest lead time
+  const hb = ['h12-24', 'h0-12', 'h24-48', 'h48-72'].find(b => st.wind?.[b]?.n), hw = st.wind?.[hb];
+  // rough-weather warnings, pooled over lead times and wind + waves
+  const ev = { ev: 0, tp: 0, fp: 0, n: 0, br: 0 };
+  for (const o of [st.wind, st.wave]) for (const b of B) { const x = o?.[b]; if (!x?.n) continue; ev.n += x.n; ev.br += (x.brier ?? 0) * x.n; if (x.ev != null) { ev.ev += x.ev * x.n; ev.tp += x.tp * x.n; ev.fp += x.fp * x.n; } }
+  const pod = ev.ev > 0.5 ? ev.tp / ev.ev : null, far = ev.tp + ev.fp > 0.5 ? ev.fp / (ev.tp + ev.fp) : null;
+  // waves: one number, the typical miss pooled over all lead times
+  const wx = B.map(b => st.wave?.[b]).filter(x => x?.n), wn = wx.reduce((t, x) => t + x.n, 0);
+  const waveMiss = wn ? Math.sqrt(wx.reduce((t, x) => t + x.se * x.n, 0) / wn) : null;
+  const big = (v, label, sub, c = '') => `<div class="kpi ${c}"><b>${v}</b><span>${label}</span><small>${sub}</small></div>`;
+  const total = [st.wind, st.wave].reduce((t, o) => t + B.reduce((a, b) => a + (o?.[b]?.n || 0), 0), 0) ;
+  return `<div class="card">
+    <div class="wxhead"><h2 class="ch">Forecast accuracy</h2><span>${esc(total)} checks</span></div>
+    <div class="kpis">
+      ${hw ? big(`±${esc(Math.sqrt(hw.se).toFixed(1))}<i>kn</i>`, 'Wind miss', `${esc(ahead(hb))} ahead`) : ''}
+      ${hw?.in80 != null ? big(esc(pct(hw.in80)), 'Inside 80% band', 'target 80%', Math.abs(hw.in80 - 0.8) <= 0.07 ? 'ok' : 'off') : ''}
+      ${waveMiss != null ? big(`±${esc(waveMiss.toFixed(2))}<i>m</i>`, 'Wave miss', `0–72 h · ${esc(wn)} checks`) : ''}
+      ${pod != null ? big(esc(pct(pod)), 'Rough hours warned', far != null ? `${esc(pct(far))} false alarms` : '') : ev.n ? big(esc((ev.br / ev.n).toFixed(3)), 'Brier score', '0 perfect · 0.25 coin toss') : ''}
+    </div>
+    <h3 class="ch3">Wind</h3>${table(st.wind, sc.calib?.wind, 'kn', 1)}
+  </div>`;
 }
 $('wx-cond').addEventListener('click', e => { const b = e.target.closest('.tship'); if (b) select(Number(b.dataset.m)); });
 
