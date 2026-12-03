@@ -1,0 +1,36 @@
+# Wind Fleet Live: notes for Claude
+
+Live map of 83 low-emission ships (16 wind-powered, 67 battery-electric / battery-hybrid) with AIS positions, a 72 h three-model weather forecast along each route, and risk + position-uncertainty scores.
+
+- Live site: https://simonchss.github.io/Shipping-Map-project-/
+- Repo: https://github.com/Simonchss/Shipping-Map-project- (branch `main`, public)
+- README.md is the full reference (data sources, scoring method, how destinations work). Read it before changing scoring or data.
+
+## How it runs
+
+- Static site in `site/`, deployed to GitHub Pages by `.github/workflows/update-and-deploy.yml` on every push to `main`, on manual runs, and on a 10-minute schedule.
+- Each run: `scripts/fetch-ais.mjs` (Open Waters AIS REST, anonymous, max 10 MMSIs per request; Fintraffic only for ships in or near the Baltic) then `scripts/fetch-weather.mjs` (Open-Meteo, ECMWF + GFS + ICON consensus plus marine).
+- Data files `positions.json` and `weather.json` are NOT committed: each run reads the previously deployed copy (PREVIOUS_URL) and redeploys. Do not commit them.
+- Weather budget: full recompute about every 6 h (WEATHER_MAX_AGE_MIN 340); between runs only ships that moved > 0.5° are recomputed; locations are deduplicated to 0.05°; requests are paced with 429 retries and a 4-minute deadline; the weather step is `continue-on-error`. Keep it inside Open-Meteo's free limits (10k calls/day, 600/min).
+
+## Code map
+
+- `site/index.html`: header (title + status), sidebar with tabs Fleet / Weather / Operators / Method, collapsible filters, footer with the ⋯ menu, map.
+- `site/app.js`: all UI. Key functions: `loadFleet`, `loadPositions`, `loadWeather` (merges the shared forecast and fetches only missing or moved ships), `renderList`, `renderShips`, `hoverCard`, `renderDetail`, `select`, `showTab`, `setSide` (map-only mode), `setFiltersOpen`, `renderWeatherTab`, `renderOpsTab`, `exportCsv`.
+- `site/scoring.js`, `site/weather-core.js`, `site/voyage-core.js`: shared by the browser and the Node scripts (attach to `globalThis`).
+- `site/data/fleet.json` (ships), `operators.json` (operators with source links), `voyages.json` (operator schedules), `ports.json` (port gazetteer + aliases for AIS destinations).
+
+## Conventions
+
+- After changing any file in `site/`, bump the `?v=N` on all asset links in `site/index.html` (currently `v=18`) so browsers load the new version.
+- Adding a ship: append to `fleet.json` with a verified MMSI (match name, flag, type and length, plus IMO, via `https://ais.openwaters.io/v1/vessels?q=NAME&max_age=all`), add its operator to `operators.json` with a source URL for the battery or wind installation, and push.
+- Unrecognised AIS destinations show as raw text: add the port (UN/LOCODE, name, lat/lon, aliases) to `ports.json`.
+- Test locally with `cd site && python3 -m http.server 8000`, then check the live site after the Actions run finishes.
+- Open Waters AIS is free for personal use only; Open-Meteo's free tier is non-commercial. Credits must stay visible on the site.
+
+## Open items (as of 3 Dec 2026)
+
+1. Scheduled runs: GitHub never started the 10-minute cron because earlier commits were pushed by an app ("Claude" author). The schedule was re-saved from Simon's account on 3 Dec; verify on the Actions page that `schedule` runs appear. Commits made from this folder with Simon's own git identity keep it registered. GitHub pauses schedules after 60 days without commits.
+2. About 24 ships report destinations not in `ports.json` (e.g. NOBVK Brevik, PORT FOURCHON, MC546 offshore block).
+3. The site is still titled "Wind Fleet Live" although it now includes battery ships; a rename is pending Simon's choice.
+4. Only ships heard by free terrestrial AIS are shown; Chinese electric ships (COSCO Green Water 01/02, Ningyuan Dian Kun) are missing for that reason.
