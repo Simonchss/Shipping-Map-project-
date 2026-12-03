@@ -704,6 +704,7 @@ S.tab = TABS.includes(store.get('wfl.tab', 'fleet')) ? store.get('wfl.tab', 'fle
 function setSide(open, focus = false) {
   S.sideOpen = open; store.set('wfl.sideOpen', open);
   document.querySelector('.layout').classList.toggle('side-off', !open);
+  document.body.classList.toggle('side-off', !open); // the status line moves with the panel
   $('side-show').hidden = open;
   $('side-hide').setAttribute('aria-expanded', String(open)); $('side-show').setAttribute('aria-expanded', String(open));
   document.documentElement.style.setProperty('--top-h', `${document.querySelector('.top').offsetHeight + ($('demo').hidden ? 0 : $('demo').offsetHeight)}px`);
