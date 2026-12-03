@@ -59,7 +59,8 @@ details[open]>.pill{background:var(--chip-on);color:var(--chip-on-ink);border-co
 /* layout */
 .layout{flex:1;display:grid;grid-template-columns:minmax(320px,400px) minmax(0,1fr);min-height:0}
 .side{overflow-y:auto;border-right:1px solid var(--line);background:var(--panel)}
-.map{min-height:420px}
+.map{min-height:420px;height:100%}
+.mapwrap{position:relative;min-height:0}
 
 /* filters */
 .filters{position:sticky;top:var(--tabs-h,45px);z-index:5;background:var(--panel);padding:10px 14px;border-bottom:1px solid var(--line);display:grid;gap:9px}
@@ -152,7 +153,7 @@ details[open]>.pill{background:var(--chip-on);color:var(--chip-on-ink);border-co
   body{display:block}
   .tools{width:100%}.scrub{flex:1}.scrub input{width:auto;flex:1}
   .layout{grid-template-columns:minmax(0,1fr);grid-template-rows:58vh auto}
-  .map{grid-row:1}.side{grid-row:2;border-right:0;overflow:visible}
+  .mapwrap{grid-row:1}.side{grid-row:2;border-right:0;overflow:visible}
   .filters,.tabs{position:static}
   .now{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pop{right:-4px;width:min(290px,calc(100vw - 24px))}
@@ -279,3 +280,16 @@ details[open]>.pill{background:var(--chip-on);color:var(--chip-on-ink);border-co
 .optags{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;margin-bottom:8px}
 .opcard .links{margin:10px 0 0;align-items:center}
 .opcard .key{margin:0 0 0 4px}
+
+/* collapsible panel: map only */
+.tabs .tabhide{flex:none;width:40px;display:grid;place-items:center;color:var(--mute);border-bottom-color:transparent}
+.tabs .tabhide:hover{color:var(--ink)}
+.layout.side-off{grid-template-columns:minmax(0,1fr)}
+.layout.side-off .side{display:none}
+.sideshow{position:absolute;top:12px;left:12px;z-index:1000;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px 0 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);box-shadow:var(--shadow);cursor:pointer;font:500 14px "IBM Plex Sans",sans-serif}
+.sideshow:hover{border-color:var(--mute)}
+.sideshow[hidden]{display:none}
+@media(max-width:760px){
+  .layout.side-off{grid-template-rows:minmax(0,1fr)}
+  .layout.side-off .mapwrap{height:calc(100dvh - var(--top-h,110px))}
+}

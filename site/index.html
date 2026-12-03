@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -19,6 +19,7 @@
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4v16" stroke="currentColor" stroke-width="1.8"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
 </svg>
 
@@ -54,6 +55,7 @@
       <button type="button" role="tab" id="t-weather" aria-controls="p-weather" aria-selected="false" tabindex="-1" data-tab="weather">Weather</button>
       <button type="button" role="tab" id="t-ops" aria-controls="p-ops" aria-selected="false" tabindex="-1" data-tab="ops">Operators</button>
       <button type="button" role="tab" id="t-method" aria-controls="p-method" aria-selected="false" tabindex="-1" data-tab="method">Method</button>
+      <button type="button" class="tabhide" id="side-hide" aria-controls="side" aria-expanded="true" title="Hide panel (map only)"><svg><use href="#i-panel"/></svg><span class="sr">Hide panel</span></button>
     </div>
 
     <section id="p-fleet" role="tabpanel" aria-labelledby="t-fleet" class="panel">
@@ -131,12 +133,15 @@
       </div>
     </section>
   </aside>
-  <div id="map" class="map" role="region" aria-label="Map of fleet positions and weather"></div>
+  <div class="mapwrap">
+    <div id="map" class="map" role="region" aria-label="Map of fleet positions and weather"></div>
+    <button type="button" class="sideshow" id="side-show" aria-controls="side" aria-expanded="false" hidden><svg><use href="#i-panel"/></svg><span>Show panel</span></button>
+  </div>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-<script src="voyage-core.js?v=14"></script>
-<script src="weather-core.js?v=14"></script>
-<script src="scoring.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="voyage-core.js?v=15"></script>
+<script src="weather-core.js?v=15"></script>
+<script src="scoring.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

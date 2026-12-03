@@ -567,7 +567,21 @@ function exportCsv() {
 // ---------- sidebar tabs ----------
 const TABS = ['fleet', 'weather', 'ops', 'method'];
 S.tab = TABS.includes(store.get('wfl.tab', 'fleet')) ? store.get('wfl.tab', 'fleet') : 'fleet';
+// ---------- collapsible panel (map only) ----------
+function setSide(open, focus = false) {
+  S.sideOpen = open; store.set('wfl.sideOpen', open);
+  document.querySelector('.layout').classList.toggle('side-off', !open);
+  $('side-show').hidden = open;
+  $('side-hide').setAttribute('aria-expanded', String(open)); $('side-show').setAttribute('aria-expanded', String(open));
+  document.documentElement.style.setProperty('--top-h', `${document.querySelector('.top').offsetHeight + ($('demo').hidden ? 0 : $('demo').offsetHeight)}px`);
+  map.invalidateSize();
+  if (focus) (open ? $(`t-${S.tab}`) : $('side-show')).focus();
+}
+$('side-hide').addEventListener('click', () => setSide(false, true));
+$('side-show').addEventListener('click', () => setSide(true, true));
+
 function showTab(t, reveal = false) {
+  if (reveal && !S.sideOpen) setSide(true);
   S.tab = t; store.set('wfl.tab', t);
   for (const k of TABS) {
     const b = $(`t-${k}`), on = k === t;
@@ -693,6 +707,7 @@ async function refreshPositions() {
   try { await loadFleet(); } catch { $('status').textContent = 'Could not load fleet list'; return; }
   if (!(await refreshPositions())) return;
   showTab(S.tab);
+  setSide(store.get('wfl.sideOpen', true));
   const pts = fixed().map(f => S.unc[f.mmsi].est);
   if (pts.length > 1) map.fitBounds(pts, { padding: [30, 30], maxZoom: 5 });
   scheduleGrid();
