@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wind Fleet Live</title>
+<title>MARGos</title>
 <meta name="description" content="Live positions of wind-propelled, battery-electric and battery-hybrid ships with multi-model wind, waves, currents and route risk scores.">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=18">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -25,7 +25,7 @@
 
 <header class="top">
   <div class="brand">
-    <h1>Wind Fleet Live</h1>
+    <h1>MARGos <span>· low-emission fleet, live</span></h1>
     <p id="status" class="status">Loading positions…</p>
   </div>
 </header>
@@ -33,6 +33,7 @@
 
 <main class="layout">
   <aside class="side" id="side">
+    <button type="button" class="sheet-handle" id="sheet-handle" aria-label="Resize panel"></button>
     <div class="tabs" role="tablist" aria-label="Sidebar">
       <button type="button" role="tab" id="t-fleet" aria-controls="p-fleet" aria-selected="true" data-tab="fleet">Fleet <span id="t-fleet-n"></span></button>
       <button type="button" role="tab" id="t-weather" aria-controls="p-weather" aria-selected="false" tabindex="-1" data-tab="weather">Weather</button>
@@ -115,7 +116,7 @@
 
     <section id="p-method" role="tabpanel" aria-labelledby="t-method" class="panel" hidden>
       <div class="card method-card">
-        <h2 class="ch">How risk and uncertainty are scored</h2>
+        <h2 class="ch">How predictions work</h2>
         <div id="method"></div>
       </div>
       <div class="card">
@@ -130,7 +131,7 @@
       <summary class="pill icon-only" aria-label="More options"><svg><use href="#i-more"/></svg></summary>
       <div class="pop">
         <button id="csv" type="button" class="item">Export fleet as CSV</button>
-        <button id="open-method" type="button" class="item">How scores work</button>
+        <button id="open-method" type="button" class="item">How predictions work</button>
         <button id="open-ops" type="button" class="item">Operators</button>
         <p class="fine">Positions: terrestrial AIS via Open Waters AIS (contains information from the Open Waters AIS volunteer database) and Fintraffic / digitraffic.fi, license CC 4.0 BY. Weather: Open-Meteo (ECMWF, GFS, ICON; marine models).</p>
       </div>
@@ -142,10 +143,11 @@
     <button type="button" class="sideshow" id="side-show" aria-controls="side" aria-expanded="false" hidden><svg><use href="#i-panel"/></svg><span>Show panel</span></button>
   </div>
 </main>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-<script src="voyage-core.js?v=18"></script>
-<script src="weather-core.js?v=18"></script>
-<script src="scoring.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+<script src="voyage-core.js?v=19"></script>
+<script src="weather-core.js?v=19"></script>
+<script src="scoring.js?v=19"></script>
+<script src="bayes.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

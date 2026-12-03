@@ -1,8 +1,8 @@
-# Wind Fleet Live
+# MARGos
 
 **Live site:** https://simonchss.github.io/Shipping-Map-project-/
 
-A public, live map of 83 low-emission ships: 16 wind-powered merchant ships (sailing cargo ships, wing-sail and rotor-sail vessels) plus 67 battery-electric and battery-hybrid cargo ships and service vessels (tugs, offshore supply vessels). It shows AIS positions, a 72-hour three-model weather forecast along each ship's route, wind, wave and current layers on the map, and a transparent **risk** and **position-uncertainty** score for every vessel.
+A public, live map of 83 low-emission ships: 16 wind-powered merchant ships (sailing cargo ships, wing-sail and rotor-sail vessels) plus 67 battery-electric and battery-hybrid cargo ships and service vessels (tugs, offshore supply vessels). It shows the fleet on a 3D satellite globe with AIS positions, a 72-hour three-model weather forecast along each ship's route, wind, wave and current layers, and three plain-language **Bayesian predictions** for every vessel: the chance of rough weather, where it is now (± nm) and when it will arrive.
 
 Free to run: GitHub Pages hosts it, GitHub Actions updates it, Open Waters AIS and Fintraffic Digitraffic supply AIS (no keys needed), and Open-Meteo supplies weather. There's no server to maintain.
 
@@ -11,7 +11,7 @@ Free to run: GitHub Pages hosts it, GitHub Actions updates it, Open Waters AIS a
 ```
 GitHub Actions (every ~10 min)                          Visitor's browser
  ├─ scripts/fetch-ais.mjs                                ├─ data/fleet.json, positions.json, weather.json
- │   Open Waters stream (120 s) + Fintraffic REST         ├─ scores risk + uncertainty (scoring.js)
+ │   Open Waters stream (120 s) + Fintraffic REST         ├─ Bayesian predictions (bayes.js)       
  │   merges with the last deployed positions.json        ├─ map layers for the visible area: wind,
  ├─ scripts/fetch-weather.mjs                            │   waves, currents (Open-Meteo, 0–72 h scrubber)
  │   72 h route forecast per ship: ECMWF + GFS + ICON     └─ fetches weather itself for any ship missing
@@ -106,63 +106,47 @@ Operator schedules change. Check each operator's schedule link (in `operators.js
 
 ## Using the site
 
-- **Sidebar tabs:** *Fleet* (ship list and details), *Weather* (forecast bar, map layers, legends and fleet conditions), *Operators* (directory of all operators with their ships, links and sources) and *Method* (how scores work, data credits, CSV export). The ⋯ menu sits in the sidebar's footer. The panel icon at the end of the tab bar hides the whole sidebar for a map-only view; *Show panel* (top left of the map) brings it back, and the choice is remembered.
+- **Sidebar tabs:** *Fleet* (ship list and details), *Weather* (forecast bar, map layers, legends and fleet conditions), *Operators* (directory of all operators with their ships, links and sources) and *Method* (how the predictions work, data credits, CSV export). The ⋯ menu sits in the sidebar's footer. The panel icon at the end of the tab bar hides the whole sidebar for a map-only view; *Show panel* (top left of the map) brings it back, and the choice is remembered.
 - **Weather tab:** the forecast bar (play, or drag through the next 72 h; it moves the map layers, the selected ship's marker and the conditions below), layer switches (wind field, wave height, ocean currents, destinations, ship tracks, position uncertainty; remembered between visits), colour legends, and conditions across the ships in view at the forecast bar's hour: ships in gale or stronger winds, rough seas, poor visibility or a falling barometer; how wind is spread across the fleet; and the eight ships facing the toughest weather in the next 72 h (click one to open it).
-- **Fleet tab:** search stays at the top; the *Filters* button folds the filters away (folded by default on phones) and shows how many are active, with removable pills while folded. Filter by risk level, propulsion type (sails, wing, rotor, battery-electric, battery-hybrid) and status (under way / in port), and sort by risk, wind, last fix or name.
+- **Fleet tab:** search stays at the top; the *Filters* button folds the filters away (folded by default on phones) and shows how many are active, with removable pills while folded. Filter by rough-weather level, propulsion type (sails, wing, rotor, battery-electric, battery-hybrid) and status (under way / in port), and sort by rough-weather chance, wind, last fix, arrival, operator or name.
 - **Ship labels:** when more than 25 ships are shown, names appear from zoom level 6; hover any marker for its card.
-- **Hover card:** point at a ship to see a quick summary: operator, speed, destination and ETA, risk and uncertainty, wind, sea and wind angle, and the age of the last fix.
+- **Hover card:** point at a ship to see a quick summary: operator, speed, destination and ETA window, rough-weather chance and position (± nm), wind, sea and wind angle, and the age of the last fix.
 - **Quick-view card:** click a ship (on the map or in the list) to pin that summary above it. The map centres so the ship and card are both visible while the full detail opens in the sidebar. Close with ×, the detail close button, or by clicking the ship again.
-- **Ship detail:** conditions now, the risk and uncertainty breakdowns, and the 72 h forecast table along the route.
-- **More menu (⋯, sidebar footer):** CSV export of the whole fleet with every score input, the scoring method, the operator directory and data credits.
+- **Ship detail:** conditions now, the rough-weather chance (with when and why), where the ship is now (± nm and its learned speed), the predicted arrival window, and the 72 h forecast table along the route.
+- **More menu (⋯, sidebar footer):** CSV export of the whole fleet with every prediction and its inputs, the method, the operator directory and data credits.
 
 ## Weather data
 
 | What | Source | Used for |
 |---|---|---|
-| Wind speed, direction, gusts, visibility, pressure | Open-Meteo, **median of ECMWF IFS 0.25°, NOAA GFS and DWD ICON** | hazard score, forecast table |
-| Model spread (largest gap between the three) | same | "model agreement" and risk confidence |
-| Significant wave height, period, direction; swell and wind-wave split | Open-Meteo Marine | sea-state score (size-scaled, steepness-aware) |
+| Wind speed, direction, gusts, visibility, pressure | Open-Meteo, **median of ECMWF IFS 0.25°, NOAA GFS and DWD ICON** | rough-weather chance, forecast table |
+| Model spread (largest gap between the three) | same | widens the forecast uncertainty |
+| Significant wave height, period, direction; swell and wind-wave split | Open-Meteo Marine | rough-weather chance (size-scaled limits), steep-sea tag |
 | Ocean currents | Open-Meteo Marine | shown; map layer |
 | Pressure fall over 12 h | from the model consensus | deepening-low warning (shown, not scored) |
 
 If the multi-model request fails, the engine falls back to Open-Meteo's single best-match model and says so in the status line.
 
-## Scoring method
+## Prediction method
 
-All thresholds and weights are in `site/scoring.js`. The site's "How scores work" panel is generated from that file, so the method shown always matches the numbers.
+All numbers and assumptions are in `site/bayes.js`. The site's Method tab is generated from that file. Each prediction is a best guess plus how sure we are, using small Bayesian models.
 
-**Risk = Weather hazard (1–5) × Ship vulnerability (1–5) → 1–25**, read on a 5×5 risk matrix:
-1–4 Low · 5–9 Moderate · 10–14 High · 15–25 Severe.
+**1. Chance of rough weather (next 72 h).** For each forecast hour along the route, the true wind and wave height are treated as uncertain: Normal(model consensus, σ).
+- Wind σ grows with lead time (1.5 kn now to about 4.7 kn at 72 h, typical of global models) and with model disagreement (half the gap between ECMWF, GFS and ICON).
+- Wave σ = 0.1 m + 12 % of the height + 0.003 m per hour of lead time.
+- "Rough" for a ship means effective wind (max of sustained and 0.75 × gust) of **28+ kn**, or waves above its size limit: **3.5 m** under 60 m, **4.5 m** 60–120 m, **5.5 m** over 120 m. Ships alongside or at anchor only count gales (34+ kn), not waves.
+- Hours within each 12 h block count as one event (forecast errors are correlated); blocks are combined as independent. Shown as 1–99 %.
+- Bands used by the filters and colours: under 10 % Low · 10 % Moderate · 30 % High · 60 % Severe.
 
-**Weather hazard** is the *worst* of these sub-scores over the next 72 h along the projected route. Each sub-score is 1 + the number of thresholds reached.
+**2. Position now (90 % circle).** Speed is a normal–normal (conjugate) update: the prior is the ship's service speed ± 3 kn, updated with the AIS speed over ground (± 0.7 kn) and speeds measured between recent track points (± 1.5 kn). The circle grows with time since the last fix from the speed uncertainty along track, a course uncertainty across track (8° when heading for a known port, 15° otherwise) and a small drift. Ships not moving: 0.3 nm + 0.02 nm per hour. Bands: under 5 nm Low · 5 Medium · 25 High · 100+ Very high.
 
-| Sub-score | Measure | Thresholds for 2 / 3 / 4 / 5 |
-|---|---|---|
-| Wind | max(sustained, 0.75 × gust), kn; one step lower when berthed | 17 / 22 / 28 / 41 (Beaufort 5, 6, 7, 9) |
-| Sea state | significant wave height scaled to hull length; **+1 when seas are steep** (height ÷ wavelength ≥ 1/25); not scored when berthed | small (< 60 m) 1.5 / 2.5 / 3.5 / 5 m · medium (60–120 m) 2 / 3 / 4.5 / 6 m · large (> 120 m) 2.5 / 4 / 5.5 / 7 m |
-| Visibility | minimum along the route; not scored when berthed | below 2 nm / 1 nm / 0.5 nm / 200 m |
-| Sailing conditions | share of hours with head wind (< 45° off the bow, ≥ 15 kn) or calm (< 6 kn) | 15 / 30 / 50 / 75 %; capped at 5 sail-primary, 3 sail + engine hybrid, 2 wind-assisted; not scored for battery ships |
+**3. Arrival window (80 %).** Distance to go divided by the learned speed, using its 10th and 90th percentiles for the early and late ends.
 
-**Ship vulnerability** is a weighted mean:
-
-| Factor | Weight | Scores |
-|---|---|---|
-| Size (LOA) | 40 % | < 30 m = 5 · 30–60 = 4 · 60–100 = 3 · 100–150 = 2 · ≥ 150 = 1 |
-| Propulsion | 30 % | sail-primary = 4 · sail + engine hybrid = 3 · battery-electric = 3 · wind-assisted (incl. rotor and wing ships) = 2 · battery-hybrid = 2 |
-| Cargo | 30 % | no cargo (tugs) = 1 · bulk = 2 · palletised general = 2 · ro-ro = 3 · containers = 3 · liquid (tanker) = 3 · live fish = 3 · passengers = 4 · offshore supply = 4 · high-value project = 5 · deck = 5 |
-
-**Position uncertainty (1–5)** is a weighted mean of:
-- **Fix age (60 %):** thresholds 1 / 6 / 24 / 72 h, capped at 2 when berthed.
-- **Data completeness (25 %):** 1 + the number missing among course/speed, heading, destination and ETA.
-- **Data source (15 %):** live AIS = 1, sample = 5.
-
-Bands: 1 Low · 2 Medium · 3 High · 4+ Very high.
-
-A risk score is flagged **low confidence** when uncertainty is 3 or more, or when the models disagree on wind by 12 kn or more.
+Shown but not part of the predictions: a pressure fall of 8+ hPa within 12 h (deepening low), steep seas, ocean currents and visibility. `site/scoring.js` still holds small helpers (forecast horizon, wave steepness, pressure-drop threshold).
 
 ### Limits, stated plainly
 
-- **Terrestrial AIS only:** the free sources rely on shore receivers, so ships mid-ocean show their last coastal fix. The uncertainty score and error circle exist for exactly this reason. Satellite AIS (paid: VesselFinder, Kpler/MarineTraffic, Datalastic) fixes it; only `scripts/fetch-ais.mjs` would change.
+- **Terrestrial AIS only:** the free sources rely on shore receivers, so ships mid-ocean show their last coastal fix. The position circle exists for exactly this reason. Satellite AIS (paid: VesselFinder, Kpler/MarineTraffic, Datalastic) fixes it; only `scripts/fetch-ais.mjs` would change.
 - **Projected route:** the route ahead is projected from current course and speed, not the voyage plan.
 - **Typical cargo:** cargo classes describe each operator's typical trade, not voyage manifests.
 - **Free-tier weather:** Open-Meteo's free tier is for non-commercial use. A commercial project needs a paid Open-Meteo plan; the API is identical.
@@ -177,4 +161,4 @@ node scripts/fetch-ais.mjs                                # refresh positions (N
 node scripts/fetch-weather.mjs                            # refresh route weather
 ```
 
-Data: AIS: Open Waters AIS (contains information from the Open Waters AIS volunteer database), Fintraffic / digitraffic.fi (CC BY 4.0) · Weather © Open-Meteo (CC BY 4.0; ECMWF, NOAA, DWD models) · Base map © Esri, GEBCO, NOAA, National Geographic, Garmin, HERE.
+Data: AIS: Open Waters AIS (contains information from the Open Waters AIS volunteer database), Fintraffic / digitraffic.fi (CC BY 4.0) · Weather © Open-Meteo (CC BY 4.0; ECMWF, NOAA, DWD models) · Globe imagery © Esri, Maxar, Earthstar Geographics; drawn with MapLibre GL.

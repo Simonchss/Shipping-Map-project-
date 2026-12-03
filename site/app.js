@@ -1,8 +1,8 @@
-// Wind Fleet Live: AIS positions (data/positions.json, from GitHub Actions)
+// MARGos: AIS positions (data/positions.json, from GitHub Actions)
 // + route weather (data/weather.json, three-model consensus; browser fallback)
 // + map weather layers from Open-Meteo + risk / uncertainty scores (scoring.js).
 {
-const WC = globalThis.WeatherCore, SC = globalThis.Scoring, VC = globalThis.VoyageCore;
+const WC = globalThis.WeatherCore, SC = globalThis.Scoring, VC = globalThis.VoyageCore, BY = globalThis.Bayes;
 const POS_REFRESH_MS = 2 * 60e3, WX_REFRESH_MS = 30 * 60e3, WX_FILE_MAX_AGE_H = 8;
 
 const WIND = [[0, '#cfe8f3'], [8, '#9fd3e6'], [12, '#7cc8a4'], [18, '#c6dd6a'], [24, '#f2c84b'], [30, '#f09a3e'], [38, '#e0572e'], [46, '#a8326e']];
@@ -61,36 +61,107 @@ function scoreUncertainty(f, p) {
   const v = VC.voyage(f, p, { ports: S.ports, voyages: S.voyages });
   const destPt = v.to && !v.arrived ? [v.to.lat, v.to.lon] : null;
   const e = WC.estimate(p, ageH, destPt);
-  if (v.to) { // distances and computed ETA from where the ship is estimated to be now
+  const pos = BY.position(f, p, { ageH, moving: e.moving, toDest: e.toDest, dist: VC.distanceNm });
+  if (v.to) { // distance and a likely arrival window from where the ship is estimated to be now
     v.distNm = VC.distanceNm(e.est, [v.to.lat, v.to.lon]);
-    const speed = p.sog >= 1 ? p.sog : f.serviceSpeed;
-    v.calcEtaMs = e.moving && speed ? Date.now() + (v.distNm / speed) * 36e5 : null;
+    v.etaWin = e.moving ? BY.eta(v.distNm, pos.speed) : null;
+    v.calcEtaMs = v.etaWin?.mid ?? null;
     v.arrivedEst = !v.arrived && (e.arrived || v.distNm < 5) && ageH > 3; // reached only by dead reckoning
     v.arrived = v.arrived || e.arrived || v.distNm < 5;
   }
   S.voy[f.mmsi] = v;
-  return { ...SC.uncertainty(p, { ageH, moving: e.moving, berthed: !e.moving, demo: S.demo }), ageH, est: e.est, radiusNm: e.radiusNm, moving: e.moving, berthed: !e.moving, toDest: e.toDest };
+  return { ...pos, ageH, est: e.est, moving: e.moving, berthed: !e.moving, toDest: e.toDest };
 }
 
-// ---------- map ----------
-const map = L.map('map', { worldCopyJump: true, minZoom: 2, zoomControl: false }).setView([40, -20], 3);
+// ---------- map: 3D satellite globe (MapLibre GL + Esri World Imagery) ----------
+const SEL = '#7fd4ff';
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+const map = new maplibregl.Map({
+  container: 'map', center: [-5, 42], zoom: matchMedia('(max-width: 760px)').matches ? 1.1 : 1.9, minZoom: 0.6, maxZoom: 14, attributionControl: false,
+  style: {
+    version: 8, projection: { type: 'globe' },
+    sky: { 'sky-color': '#05080b', 'horizon-color': '#24465f', 'fog-color': '#05080b', 'sky-horizon-blend': 0.6,
+      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0] },
+    sources: {
+      sat: { type: 'raster', tileSize: 256, maxzoom: 17, tiles: [`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`] },
+      ref: { type: 'raster', tileSize: 256, maxzoom: 13, tiles: [`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`] },
+    },
+    layers: [
+      { id: 'bg', type: 'background', paint: { 'background-color': '#05080b' } },
+      { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-brightness-max': 0.75, 'raster-saturation': -0.3, 'raster-contrast': 0.05 } },
+      { id: 'ref', type: 'raster', source: 'ref', minzoom: 3, paint: { 'raster-opacity': 0.7 } },
+    ],
+  },
+});
+map.addControl(new maplibregl.AttributionControl({ compact: false, customAttribution: 'Imagery &copy; <a href="https://www.esri.com">Esri</a>, Maxar, Earthstar Geographics · Weather <a href="https://open-meteo.com/">Open-Meteo</a> · AIS <a href="https://openwaters.io/ais/">Open Waters AIS</a>, <a href="https://www.digitraffic.fi/en/">Fintraffic</a> (CC BY 4.0)' }), 'bottom-right');
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
+map.addControl(new maplibregl.GlobeControl(), 'bottom-right');
 // With many ships on screen, name labels only show from zoom 6 (the selected ship keeps its label; hover shows the card).
 const syncLabels = () => map.getContainer().classList.toggle('lbl-off', map.getZoom() < 6 && (S.visibleCount ?? 0) > 25);
 map.on('zoomend', () => syncLabels());
-L.control.zoom({ position: 'bottomright' }).addTo(map);
-// Esri World Ocean base map (free with attribution), with its place-name labels on top.
-const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Ocean';
-L.tileLayer(`${ESRI}/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}`, {
-  maxZoom: 13, maxNativeZoom: 10,
-  attribution: 'Base map &copy; <a href="https://www.esri.com">Esri</a>, GEBCO, NOAA, National Geographic, Garmin, HERE · Weather <a href="https://open-meteo.com/">Open-Meteo</a> · AIS <a href="https://openwaters.io/ais/">Open Waters AIS</a>, <a href="https://www.digitraffic.fi/en/">Fintraffic</a> (CC BY 4.0)',
-}).addTo(map);
-L.tileLayer(`${ESRI}/World_Ocean_Reference/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 13, maxNativeZoom: 10, pane: 'shadowPane', opacity: .9 }).addTo(map);
-for (const [p, z] of [['waves', 350], ['currents', 370], ['wind', 380]]) map.createPane(p).style.zIndex = z;
-const lyr = Object.fromEntries(['waves', 'currents', 'wind', 'dest', 'unc', 'tracks', 'route', 'cursor', 'ships'].map(k => [k, L.layerGroup().addTo(map)]));
+
+// GeoJSON helpers: [lat, lon] pairs in, [lon, lat] out; lines unwrapped across the antimeridian.
+const ll = ([lat, lon]) => [lon, lat];
+const fc = features => ({ type: 'FeatureCollection', features });
+const feat = (type, coordinates, properties = {}) => ({ type: 'Feature', geometry: { type, coordinates }, properties });
+const unwrap = pts => { let prev = null; return pts.map(([lat, lon]) => { let lo = lon; if (prev != null) { while (lo - prev > 180) lo -= 360; while (prev - lo > 180) lo += 360; } prev = lo; return [lo, lat]; }); };
+function circle([lat, lon], nm, n = 48) {
+  const r = nm / 3440.065, la = lat * Math.PI / 180, lo = lon * Math.PI / 180, out = [];
+  for (let i = 0; i <= n; i++) {
+    const b = 2 * Math.PI * i / n, la2 = Math.asin(Math.sin(la) * Math.cos(r) + Math.cos(la) * Math.sin(r) * Math.cos(b));
+    out.push([(lo + Math.atan2(Math.sin(b) * Math.sin(r) * Math.cos(la), Math.cos(r) - Math.sin(la) * Math.sin(la2))) * 180 / Math.PI, la2 * 180 / Math.PI]);
+  }
+  return [out];
+}
+const GJ = {};
+function put(k, features) { GJ[k] = features; const s = map.getSource(k); if (s) s.setData(fc(features)); }
+
+// HTML markers (ships, ports, wind and current arrows) and their hover cards.
+const MK = { ships: [], dest: [], wind: [], currents: [] };
+const pop = (className, offset) => new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset, maxWidth: '320px', className });
+const tips = { card: pop('shipcard', 18), text: pop('tiptext', 12) };
+const pin = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 20, maxWidth: '320px', className: 'shipcard pinned', anchor: 'bottom' });
+const hideTips = () => { tips.card.remove(); tips.text.remove(); };
+function clearMk(k) { for (const m of MK[k]) m.remove(); MK[k] = []; }
+function addMk(k, [lat, lon], html, { z = 1, cls = '', onClick, tip, tipHtml } = {}) {
+  const el = document.createElement('div');
+  el.className = `mkw ${cls}`; el.innerHTML = html; el.style.zIndex = z;
+  if (onClick) el.addEventListener('click', e => { e.stopPropagation(); hideTips(); onClick(); });
+  if (tip) {
+    el.addEventListener('mouseenter', () => tips[tip].setLngLat([lon, lat]).setHTML(typeof tipHtml === 'function' ? tipHtml() : tipHtml).addTo(map));
+    el.addEventListener('mouseleave', () => tips[tip].remove());
+  }
+  MK[k].push(new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map));
+}
+
+map.on('load', () => {
+  for (const k of ['waves', 'dest', 'tracks', 'unc', 'route', 'cursor']) map.addSource(k, { type: 'geojson', data: fc(GJ[k] || []) });
+  // wave height as soft, blurred patches (one per grid cell) rather than hard-edged squares
+  map.addLayer({ id: 'waves', type: 'circle', source: 'waves', paint: { 'circle-color': ['get', 'c'], 'circle-radius': ['get', 'r'], 'circle-blur': 1, 'circle-opacity': 0.55, 'circle-pitch-alignment': 'map' } });
+  map.addLayer({ id: 'unc-fill', type: 'fill', source: 'unc', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.1 } });
+  map.addLayer({ id: 'unc-line', type: 'line', source: 'unc', filter: ['!=', ['geometry-type'], 'Point'], paint: { 'line-color': ['get', 'c'], 'line-width': 1.2, 'line-dasharray': [3, 4] } });
+  map.addLayer({ id: 'unc-pt', type: 'circle', source: 'unc', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 4, 'circle-color': '#fff', 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': 1.5 } });
+  map.addLayer({ id: 'tracks', type: 'line', source: 'tracks', paint: { 'line-color': ['get', 'c'], 'line-width': 1.5 } });
+  map.addLayer({ id: 'dest', type: 'line', source: 'dest', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'], 'line-dasharray': [0.3, 4] } });
+  map.addLayer({ id: 'route', type: 'line', source: 'route', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': SEL, 'line-width': 2, 'line-dasharray': [2.5, 3] } });
+  map.addLayer({ id: 'route-pt', type: 'circle', source: 'route', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#05080b', 'circle-stroke-width': 1 } });
+  map.addLayer({ id: 'cursor', type: 'circle', source: 'cursor', paint: { 'circle-radius': 8, 'circle-color': '#fff', 'circle-stroke-color': SEL, 'circle-stroke-width': 3 } });
+  map.on('mouseenter', 'unc-pt', e => { map.getCanvas().style.cursor = 'help'; tips.text.setLngLat(e.lngLat).setText(e.features[0].properties.tip).addTo(map); });
+  map.on('mouseleave', 'unc-pt', () => { map.getCanvas().style.cursor = ''; tips.text.remove(); });
+  map.on('mouseenter', 'route-pt', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'route-pt', () => { map.getCanvas().style.cursor = ''; });
+  map.on('click', 'route-pt', e => new maplibregl.Popup({ offset: 10, className: 'tiptext', maxWidth: '260px' }).setLngLat(e.features[0].geometry.coordinates).setHTML(e.features[0].properties.html).addTo(map));
+});
+// keep the globe centred in the open space beside the panel (above the sheet on phones)
+function padMap() {
+  const phone = matchMedia('(max-width: 760px)').matches;
+  map.setPadding(phone ? { top: 60, bottom: Math.round(innerHeight * 0.3), left: 0, right: 0 } : { top: 40, bottom: 0, right: 0, left: S.sideOpen === false ? 0 : $('side').offsetWidth + 24 });
+}
+addEventListener('resize', padMap);
 
 $('wind-scale').innerHTML = WIND.map(([t, c]) => `<span style="background:${c}">${t}</span>`).join('');
 $('wave-scale').innerHTML = WAVE.map(([t, c], i) => `<span style="background:${c};color:${i > 3 ? '#fff' : '#0b2a36'}">${t}</span>`).join('');
-$('method').innerHTML = SC.methodHtml(esc);
+$('method').innerHTML = BY.methodHtml();
 
 // ---------- data ----------
 async function loadFleet() {
@@ -142,7 +213,7 @@ async function loadWeather() {
 function scoreAll() {
   for (const f of fixed()) {
     const d = S.wx[f.mmsi], u = S.unc[f.mmsi];
-    S.risk[f.mmsi] = d?.rows?.length ? SC.risk(f, d.rows, { moving: d.moving, berthed: !d.moving, uncertainty: u.score }) : null;
+    S.risk[f.mmsi] = d?.rows?.length ? BY.weather(f, d.rows, { berthed: !d.moving }) : null;
   }
 }
 
@@ -200,15 +271,19 @@ $('q').addEventListener('input', e => { S.f.q = e.target.value; renderList(); })
 $('sort').addEventListener('change', e => { S.f.sort = e.target.value; store.set('wfl.sort', S.f.sort); renderList(); });
 
 // ---------- fleet list ----------
-const badge = (name, sc) => sc
-  ? `<span class="badge" style="--b:${sc.color}" title="${esc(name)} ${esc(sc.score)} of ${esc(sc.max)}${sc.lowConfidence ? ', low confidence' : ''}"><b>${esc(sc.score)}<small>/${esc(sc.max)}</small></b>${esc(name)} ${esc(sc.label.toLowerCase())}${sc.lowConfidence ? '?' : ''}</span>` : '';
+const nmTxt = r => fmt(r, r < 10 ? 1 : 0);
+const dayTxt = ms => new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short' });
+const winTxt = w => { const a = dayTxt(w.early), b = dayTxt(w.late); return a === b ? a : `${a} – ${b}`; };
+const badge = (name, sc) => !sc ? '' : name === 'risk'
+  ? `<span class="badge" style="--b:${sc.color}" title="${esc(sc.score)}% chance of rough weather in the next 3 days"><b>${esc(sc.score)}%</b>rough weather</span>`
+  : `<span class="badge" style="--b:${sc.color}" title="Where the ship is now, 90% sure"><b>±${esc(nmTxt(sc.radiusNm))}</b>nm position</span>`;
 
 function voyLine(v) {
   if (!v) return '';
   if (!v.to) return v.raw ? `<div class="voy" title="AIS destination not recognised">→ ${esc(v.raw)}</div>` : '';
   if (v.arrived) return `<div class="voy">${v.arrivedEst ? 'Probably at' : 'At'} ${esc(v.to.name)}${v.arrivedEst ? ' <i class="tag">estimate</i>' : ''}${v.next ? ` · next: → ${esc(S.ports[v.next.to]?.name || v.next.to)} ${esc(dateTxt(v.next.etdMs).split(',')[0])}` : ''}</div>`;
-  const eta = v.etaMs ?? v.calcEtaMs;
-  return `<div class="voy" title="${esc(v.source || '')}${v.raw ? `: ${esc(v.raw)}` : ''}">→ <b>${esc(v.to.name)}</b>${v.distNm != null ? ` · ${esc(fmt(v.distNm))} nm` : ''}${eta ? ` · ETA ${esc(dateTxt(eta).split(',')[0])}` : ''}${v.how === 'schedule' ? ' <i class="tag">schedule</i>' : ''}</div>`;
+  const eta = v.etaWin ? winTxt(v.etaWin) : v.etaMs ? dayTxt(v.etaMs) : null;
+  return `<div class="voy" title="${esc(v.source || '')}${v.raw ? `: ${esc(v.raw)}` : ''}">→ <b>${esc(v.to.name)}</b>${v.distNm != null ? ` · ${esc(fmt(v.distNm))} nm` : ''}${eta ? ` · ETA ${esc(eta)}` : ''}${v.how === 'schedule' ? ' <i class="tag">schedule</i>' : ''}</div>`;
 }
 function shipCard(f) {
   const p = S.pos[f.mmsi], sel = S.selected === f.mmsi;
@@ -246,14 +321,13 @@ function renderList() {
 // ---------- map: ships, tracks, uncertainty ----------
 function shipIcon(f, p) {
   const sel = S.selected === f.mmsi, stale = Date.now() - fixTime(p) > 12 * 36e5;
-  const col = sel ? '#d8432c' : stale ? '#7d8f96' : '#0b2a36';
-  const ring = S.risk[f.mmsi]?.color || '#ffffff';
+  const col = sel ? SEL : stale ? '#7d8a90' : '#f4f7f8';
+  const ring = S.risk[f.mmsi]?.color || 'rgba(255,255,255,.55)';
   const h = headingOf(p);
   const body = h == null || !S.unc[f.mmsi]?.moving
-    ? `<circle cx="14" cy="14" r="6" fill="${col}" stroke="#fff" stroke-width="2"/>`
-    : `<path d="M14 4 L20 22 L14 18 L8 22 Z" fill="${col}" stroke="#fff" stroke-width="1.6" transform="rotate(${h} 14 14)"/>`;
-  return L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14],
-    html: `<div class="mk${sel ? ' sel' : ''}"><svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12.5" fill="none" stroke="${ring}" stroke-width="3"/>${body}</svg><span class="lbl">${esc(f.name)}</span></div>` });
+    ? `<circle cx="14" cy="14" r="5.5" fill="${col}" stroke="#05080b" stroke-width="1.5"/>`
+    : `<path d="M14 4.5 L19.5 21.5 L14 17.5 L8.5 21.5 Z" fill="${col}" stroke="#05080b" stroke-width="1.3" transform="rotate(${h} 14 14)"/>`;
+  return `<div class="mk${sel ? ' sel' : ''}"><svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12" fill="rgba(5,8,11,.35)" stroke="${ring}" stroke-width="2.5"/>${body}</svg><span class="lbl">${esc(f.name)}</span></div>`;
 }
 // Quick card shown when the pointer rests on a ship; built when it opens, so it is always current.
 function hoverCard(f, pinned = false) {
@@ -275,66 +349,53 @@ function hoverCard(f, pinned = false) {
   </div>`;
 }
 function renderShips(list = visibleShips()) {
-  lyr.ships.clearLayers(); lyr.tracks.clearLayers(); lyr.unc.clearLayers(); lyr.dest.clearLayers();
+  clearMk('ships'); clearMk('dest'); pin.remove();
   S.visibleCount = list.length; syncLabels();
-  const portShips = {};
+  const dest = [], tracks = [], unc = [], portShips = {};
   for (const f of list) {
     const v = S.voy[f.mmsi], u = S.unc[f.mmsi];
     if (!S.layers.dest || !v?.to || !u) continue;
     (portShips[v.to.code] ||= []).push(`${f.name}${v.arrived ? ' (in port)' : v.distNm != null ? ` (${fmt(v.distNm)} nm)` : ''}`);
     if (v.arrived) continue;
-    const line = []; let prev = null; const a = u.est, b = [v.to.lat, v.to.lon];
-    for (let i = 0; i <= 32; i++) { const pt = VC.along(a, b, i / 32); let lo = pt[1]; if (prev != null) { while (lo - prev > 180) lo -= 360; while (prev - lo > 180) lo += 360; } line.push([pt[0], lo]); prev = lo; }
+    const a = u.est, b = [v.to.lat, v.to.lon], pts = [];
+    for (let i = 0; i <= 32; i++) pts.push(VC.along(a, b, i / 32));
     const sel = S.selected === f.mmsi;
-    L.polyline(line, { color: sel ? '#d8432c' : '#33586a', weight: sel ? 2 : 1.2, opacity: sel ? .9 : .55, dashArray: '1 5', lineCap: 'round', interactive: false }).addTo(lyr.dest);
+    dest.push(feat('LineString', unwrap(pts), { c: sel ? SEL : '#d7e6ec', w: sel ? 2 : 1.1, o: sel ? 0.95 : 0.45 }));
   }
   for (const [code, names] of Object.entries(portShips)) {
     const pt = S.ports[code]; if (!pt) continue;
-    L.marker([pt.lat, pt.lon], { keyboard: false, icon: L.divIcon({ className: '', iconSize: [14, 14], iconAnchor: [7, 7], html: '<div class="port"></div>' }) })
-      .bindTooltip(`<b>${esc(pt.name)}</b>, ${esc(pt.country)}<br>${names.map(esc).join('<br>')}`, { direction: 'top' }).addTo(lyr.dest);
+    addMk('dest', [pt.lat, pt.lon], '<div class="port"></div>', { z: 3, tip: 'text', tipHtml: `<b>${esc(pt.name)}</b>, ${esc(pt.country)}<br>${names.map(esc).join('<br>')}` });
   }
   for (const f of list) {
     const p = S.pos[f.mmsi]; if (!p || p.lat == null) continue;
     const u = S.unc[f.mmsi], sel = S.selected === f.mmsi;
-    if (S.layers.tracks && p.track?.length > 1) {
-      let seg = [];
-      const flush = () => { if (seg.length > 1) L.polyline(seg, { color: sel ? '#d8432c' : '#0b2a36', weight: 1.5, opacity: .5, interactive: false }).addTo(lyr.tracks); seg = []; };
-      p.track.forEach((t, i) => { if (i && Math.abs(t[2] - p.track[i - 1][2]) > 180) flush(); seg.push([t[1], t[2]]); });
-      flush();
-    }
+    if (S.layers.tracks && p.track?.length > 1) tracks.push(feat('LineString', unwrap(p.track.map(t => [t[1], t[2]])), { c: sel ? SEL : 'rgba(255,255,255,.5)' }));
     if (S.layers.unc && u.radiusNm > 2) {
-      L.circle(u.est, { radius: u.radiusNm * 1852, color: u.color, weight: 1.2, dashArray: '4 5', fillColor: u.color, fillOpacity: .08, interactive: false }).addTo(lyr.unc);
+      unc.push(feat('Polygon', circle(u.est, u.radiusNm), { c: u.color }));
       if (u.est[0] !== p.lat || u.est[1] !== p.lon) {
-        L.polyline([[p.lat, p.lon], u.est], { color: u.color, weight: 1, dashArray: '2 4', interactive: false }).addTo(lyr.unc);
-        L.circleMarker(u.est, { radius: 4, color: u.color, weight: 1.5, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(`${esc(f.name)}: estimated now (±${esc(fmt(u.radiusNm))} nm)`).addTo(lyr.unc);
+        unc.push(feat('LineString', unwrap([[p.lat, p.lon], u.est]), { c: u.color }));
+        unc.push(feat('Point', ll(u.est), { c: u.color, tip: `${f.name}: estimated now (±${fmt(u.radiusNm)} nm)` }));
       }
     }
-    const mk = L.marker([p.lat, p.lon], { icon: shipIcon(f, p), keyboard: false, zIndexOffset: sel ? 1000 : 0 })
-      .on('click', () => select(f.mmsi)).addTo(lyr.ships);
     // The selected ship keeps a pinned quick-view card; the others show it on hover.
-    if (sel) L.tooltip({ direction: 'top', offset: [0, -16], className: 'shipcard pinned', opacity: 1, permanent: true, interactive: true })
-      .setLatLng([p.lat, p.lon]).setContent(hoverCard(f, true)).addTo(lyr.ships);
-    else mk.bindTooltip(() => hoverCard(f), { direction: 'top', offset: [0, -16], className: 'shipcard', opacity: 1 });
+    addMk('ships', [p.lat, p.lon], shipIcon(f, p), { z: sel ? 10 : 5, onClick: () => select(f.mmsi), tip: sel ? null : 'card', tipHtml: () => hoverCard(f) });
+    if (sel) pin.setLngLat([p.lon, p.lat]).setHTML(hoverCard(f, true)).addTo(map);
   }
+  put('dest', dest); put('tracks', tracks); put('unc', unc);
 }
 
 // ---------- detail panel ----------
 const factorRows = (factors, weighted) => factors.map(x =>
   `<tr><td>${esc(x.name)}</td><td class="fv">${esc(x.value)}</td><td>${esc(x.s)}</td>${weighted ? `<td>${esc(Math.round(x.w * 100))}%</td>` : ''}</tr>`).join('');
 function riskBlock(rk) {
+  const pk = rk.peak, lim = `wind ${rk.windLimit}+ kn${rk.waveLimit ? ` or waves ${rk.waveLimit}+ m` : ''}`;
   return `<div class="sblock" style="--b:${rk.color}">
-    <div class="shead"><span class="snum">${esc(rk.score)}<small>/25</small></span><span><b>Risk, next ${esc(SC.HORIZON_H)} h: ${esc(rk.label)}</b><br><span class="lc">Hazard ${esc(rk.H.score)} × vulnerability ${esc(rk.V.score)} · model agreement ${esc(rk.agreement.label.toLowerCase())}${rk.lowConfidence ? ` · low confidence (${esc(rk.confidenceWhy.join(', '))})` : ''}</span></span></div>
-    <div class="meter"><span style="width:${esc(rk.score * 4)}%"></span></div>
-    <table class="ft"><thead><tr><th>Weather hazard (worst of)</th><th></th><th>1–5</th></tr></thead><tbody>${factorRows(rk.H.factors, false)}
-      <tr class="tot"><td>Hazard</td><td class="fv">driven by ${esc(rk.H.driver.toLowerCase())}</td><td>${esc(rk.H.score)}</td></tr></tbody></table>
-    <table class="ft"><thead><tr><th>Vulnerability (weighted)</th><th></th><th>1–5</th><th>Wt</th></tr></thead><tbody>${factorRows(rk.V.factors, true)}
-      <tr class="tot"><td>Vulnerability</td><td></td><td>${esc(rk.V.score)}</td><td></td></tr></tbody></table></div>`;
+    <div class="shead"><span class="snum">${esc(rk.score)}<small>%</small></span><span><b>Chance of rough weather, next 3 days</b><br><span class="lc">Rough for this ship means ${esc(lim)}${pk.p >= 0.02 ? `. Most likely ${esc(pk.h ? when(pk.ts) : 'now')}, from ${esc(pk.driver)}.` : '.'}</span></span></div>
+    <div class="meter"><span style="width:${esc(Math.max(2, rk.score))}%"></span></div></div>`;
 }
 function uncBlock(u) {
   return `<div class="sblock" style="--b:${u.color}">
-    <div class="shead"><span class="snum">${esc(u.score)}<small>/5</small></span><span><b>Position uncertainty: ${esc(u.label)}</b>${u.radiusNm > 2 ? `<br><span class="lc">±${esc(fmt(u.radiusNm))} nm around the dead-reckoned position</span>` : ''}</span></div>
-    <div class="meter"><span style="width:${esc((u.score - 1) * 25)}%"></span></div>
-    <table class="ft"><thead><tr><th>Factor</th><th></th><th>1–5</th><th>Wt</th></tr></thead><tbody>${factorRows(u.factors, true)}</tbody></table></div>`;
+    <div class="shead"><span class="snum">±${esc(nmTxt(u.radiusNm))}<small> nm</small></span><span><b>Where it is now, 90% sure</b><br><span class="lc">Last AIS signal ${esc(ago(u.ageH * 36e5))}${u.moving ? ` · learned speed ${esc(fmt(u.speed.mean, 1))} ± ${esc(fmt(u.speed.sd, 1))} kn` : ' · not moving'}</span></span></div></div>`;
 }
 function nowGrid(n, d) {
   const cell = (k, v, sub = '') => `<div><span>${esc(k)}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
@@ -351,7 +412,7 @@ function nowGrid(n, d) {
 }
 function renderDetail() {
   const box = $('detail');
-  lyr.route.clearLayers(); lyr.cursor.clearLayers();
+  put('route', []); put('cursor', []);
   const f = S.fleet.find(x => x.mmsi === S.selected), p = f && S.pos[f.mmsi];
   if (!f || !p || p.lat == null) { box.hidden = true; return; }
   box.hidden = false;
@@ -363,16 +424,10 @@ function renderDetail() {
   if (!d?.rows) { box.innerHTML = head + `<div class="sgrid">${uncBlock(u)}</div><p class="sub">Forecast loading…</p>` + operatorBlock(f); return; }
   const { moving, rows } = d;
   if (moving) {
-    const line = []; let prev = null;
-    for (const r of rows) { let lo = r.lon; if (prev != null) { while (lo - prev > 180) lo -= 360; while (prev - lo > 180) lo += 360; } line.push([r.lat, lo]); prev = lo; }
-    S.routeLine = line;
-    L.polyline(line, { color: '#d8432c', weight: 2, dashArray: '5 6', interactive: false }).addTo(lyr.route);
-    rows.forEach((r, i) => {
-      if (!i) return;
-      L.circleMarker(line[i], { radius: 5, color: '#0b2a36', weight: 1, fillColor: stepColor(WIND, r.kn ?? 0), fillOpacity: 1 })
-        .bindPopup(`<b>${esc(when(r.ts))}</b> (+${esc(r.h)} h)<br>Wind ${esc(fmt(r.kn))} kn ${esc(compass(r.dir))}, gust ${esc(fmt(r.gust))}<br>Sea ${esc(fmt(r.wave, 1))} m ${r.per ? esc(fmt(r.per)) + ' s' : ''}<br>${esc(pointOfSail(r.a))}`)
-        .addTo(lyr.route);
-    });
+    const coords = unwrap(rows.map(r => [r.lat, r.lon]));
+    S.routeLine = coords.map(([lo, la]) => [la, lo]);
+    put('route', [feat('LineString', coords), ...rows.slice(1).map((r, i) => feat('Point', coords[i + 1], { c: stepColor(WIND, r.kn ?? 0),
+      html: `<b>${esc(when(r.ts))}</b> (+${esc(r.h)} h)<br>Wind ${esc(fmt(r.kn))} kn ${esc(compass(r.dir))}, gust ${esc(fmt(r.gust))}<br>Sea ${esc(fmt(r.wave, 1))} m ${r.per ? esc(fmt(r.per)) + ' s' : ''}<br>${esc(pointOfSail(r.a))}` }))]);
   } else S.routeLine = null;
   drawCursor();
   box.innerHTML = head + warn + nowGrid(rows[0], d) +
@@ -406,7 +461,7 @@ function voyageBlock(f, p, v) {
       ${row('Source', srcTxt)}
       ${v.to && !v.arrived ? row('Distance to go', `${esc(fmt(v.distNm))} nm <span class="mute">straight line from the estimated position</span>`) : ''}
       ${row(v.etaSource === 'AIS' ? 'ETA reported (AIS)' : 'ETA (schedule)', reported ? `${esc(dateTxt(reported))} ${overdue}` : '')}
-      ${v.to && !v.arrived ? row('ETA at current speed', calc ? `${esc(dateTxt(calc))}${diff ? ` <span class="mute">${esc(diff)}</span>` : ''}` : '<span class="mute">ship not moving</span>') : ''}
+      ${v.to && !v.arrived ? row('Predicted arrival', calc ? `${esc(dateTxt(calc))} <span class="mute">likely ${esc(winTxt(v.etaWin))}${diff ? `, ${esc(diff)}` : ''}</span>` : '<span class="mute">ship not moving</span>') : ''}
       ${v.next ? row('Next scheduled', `${esc(S.ports[v.next.from]?.name || v.next.from)} → ${esc(S.ports[v.next.to]?.name || v.next.to)}, departs ${esc(dateTxt(v.next.etdMs).split(',')[0])}${v.next.url ? ` · <a href="${esc(v.next.url)}" target="_blank" rel="noopener">${esc(v.next.ref)}</a>` : ''}`) : ''}
     </dl></section>`;
 }
@@ -426,11 +481,10 @@ function operatorBlock(f) {
   </section>`;
 }
 function drawCursor() {
-  lyr.cursor.clearLayers();
-  if (!S.routeLine || !S.hour) return;
+  if (!S.routeLine || !S.hour) return put('cursor', []);
   const i = S.hour / 6, a = S.routeLine[Math.floor(i)], b = S.routeLine[Math.min(Math.ceil(i), S.routeLine.length - 1)], t = i % 1;
-  if (!a || !b) return;
-  L.circleMarker([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], { radius: 8, color: '#d8432c', weight: 3, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(lyr.cursor);
+  if (!a || !b) return put('cursor', []);
+  put('cursor', [feat('Point', [a[1] + (b[1] - a[1]) * t, a[0] + (b[0] - a[0]) * t])]);
 }
 function select(mmsi) {
   S.selected = S.selected === mmsi ? null : mmsi;
@@ -438,7 +492,8 @@ function select(mmsi) {
   if (S.selected && p) {
     // Centre a little north of the ship so the ship and its pinned card above it both stay in view.
     const z = Math.max(map.getZoom(), 5);
-    map.flyTo(map.unproject(map.project([p.lat, p.lon], z).subtract([0, 110]), z), z, { duration: .8 });
+    map.flyTo({ center: [p.lon, p.lat], zoom: z, offset: [0, 110], duration: 1400, essential: true });
+    if (matchMedia('(max-width: 760px)').matches) setSheet('mid');
   }
   if (S.selected && S.tab !== 'fleet') showTab('fleet');
   renderList(); renderDetail();
@@ -459,11 +514,13 @@ let gridTimer = null, gridSeq = 0;
 const scheduleGrid = () => { clearTimeout(gridTimer); gridTimer = setTimeout(loadGrid, 700); };
 async function loadGrid() {
   if (!S.layers.wind && !S.layers.waves && !S.layers.currents) { drawGrid(); return; }
-  const b = map.getBounds(), size = map.getSize();
+  const b = map.getBounds(), el = map.getContainer(), size = { x: el.clientWidth, y: el.clientHeight };
   const s = Math.max(b.getSouth(), -78), n = Math.min(b.getNorth(), 78);
   let w = b.getWest(), e = b.getEast(); if (e - w > 360) { w = -180; e = 180; }
   const nx = Math.max(4, Math.min(11, Math.round(size.x / 80))), ny = Math.max(3, Math.min(8, Math.round(size.y / 80)));
-  const key = [s, n, w, e].map(v => Math.round(v)).join() + `:${nx}x${ny}`;
+  // round the view to a step that grows with its size, so small pans of the globe reuse the same grid
+  const q = Math.max(1, Math.round((n - s) / 6));
+  const key = [s, n, w, e].map(v => Math.round(v / q) * q).join() + `:${nx}x${ny}`;
   if (S.grid?.key === key) { drawGrid(); return; }
   const dx = (e - w) / nx, dy = (n - s) / ny, pts = [];
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) pts.push([s + dy * (j + .5), w + dx * (i + .5)]);
@@ -474,36 +531,36 @@ async function loadGrid() {
       WC.om(WC.MA, pts, 'hourly=wave_height,ocean_current_velocity,ocean_current_direction&forecast_days=4').catch(() => []),
     ]);
     if (seq !== gridSeq) return;
-    S.grid = { key, pts, dx, dy, wx, sea };
+    S.grid = { key, pts, dx, dy, wx, sea, cellPx: Math.round(Math.max(size.x / nx, size.y / ny) * 0.85) };
     drawGrid();
   } catch (err) { console.warn('Grid failed', err); }
 }
 function drawGrid() {
-  lyr.wind.clearLayers(); lyr.waves.clearLayers(); lyr.currents.clearLayers();
-  const g = S.grid; if (!g) return;
+  clearMk('wind'); clearMk('currents');
+  const g = S.grid, waves = [];
+  if (!g) return put('waves', waves);
   const t = Date.now() / 1000 + S.hour * 3600;
   g.pts.forEach(([lat, lon], k) => {
     const land = (g.wx[k]?.elevation ?? 0) > 0;
     if (S.layers.waves && !land) {
       const hgt = WC.sample(g.sea[k], 'wave_height', t).v;
-      if (hgt != null) L.rectangle([[lat - g.dy / 2, lon - g.dx / 2], [lat + g.dy / 2, lon + g.dx / 2]], { pane: 'waves', stroke: false, fillColor: stepColor(WAVE, hgt), fillOpacity: .42, interactive: false }).addTo(lyr.waves);
+      if (hgt != null) waves.push(feat('Point', [lon, lat], { c: stepColor(WAVE, hgt), r: g.cellPx }));
     }
     if (S.layers.currents && !land) {
       const c = WC.sample(g.sea[k], 'ocean_current_velocity', t).v, cd = WC.sample(g.sea[k], 'ocean_current_direction', t, 'dir').v;
       if (c != null && cd != null && c / 1.852 >= 0.2) {
         const sz = Math.round(12 + Math.min(c / 1.852, 3) * 6);
-        L.marker([lat - g.dy * .25, lon + g.dx * .25], { pane: 'currents', keyboard: false, icon: L.divIcon({ className: 'cur', iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2], html: arrowSvg(cd, '#1aa39a', sz, true) }) })
-          .bindTooltip(`Current ${fmt(c / 1.852, 1)} kn setting ${compass(cd)}`, { direction: 'top' }).addTo(lyr.currents);
+        addMk('currents', [lat - g.dy * 0.25, lon + g.dx * 0.25], arrowSvg(cd, '#3fd1c4', sz, true), { z: 2, cls: 'cur', tip: 'text', tipHtml: `Current ${fmt(c / 1.852, 1)} kn setting ${compass(cd)}` });
       }
     }
     if (S.layers.wind) {
       const kn = WC.sample(g.wx[k], 'wind_speed_10m', t).v, dir = WC.sample(g.wx[k], 'wind_direction_10m', t, 'dir').v;
       if (kn == null || dir == null) return;
-      const sz = Math.round(16 + Math.min(kn, 40) * .45);
-      L.marker([lat, lon], { pane: 'wind', keyboard: false, icon: L.divIcon({ className: '', iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2], html: arrowSvg(dir, stepColor(WIND, kn), sz) }) })
-        .bindTooltip(`${fmt(kn)} kn from ${compass(dir)}`, { direction: 'top' }).addTo(lyr.wind);
+      const sz = Math.round(16 + Math.min(kn, 40) * 0.45);
+      addMk('wind', [lat, lon], arrowSvg(dir, stepColor(WIND, kn), sz), { z: 1, cls: 'wnd', tip: 'text', tipHtml: `${fmt(kn)} kn from ${compass(dir)}` });
     }
   });
+  put('waves', waves);
 }
 map.on('moveend', scheduleGrid);
 
@@ -544,7 +601,7 @@ $('csv2').addEventListener('click', () => exportCsv());
 function exportCsv() {
   const head = ['name', 'operator', 'dest_code', 'dest_port', 'dest_source', 'dest_ais_text', 'dist_to_go_nm', 'eta_reported_utc', 'eta_at_current_speed_utc', 'tech', 'mmsi', 'fix_time_utc', 'fix_age_h', 'lat', 'lon', 'est_lat', 'est_lon', 'est_error_nm', 'sog_kn', 'cog_deg', 'nav_status', 'destination',
     'wind_kn', 'wind_model_spread_kn', 'wind_from_deg', 'gust_kn', 'wave_m', 'wave_period_s', 'swell_m', 'swell_period_s', 'current_kn', 'visibility_m', 'pressure_hpa', 'pressure_drop_12h_hpa',
-    'max_wind_72h_kn', 'max_wave_72h_m', 'propulsion', 'cargo', 'loa_m', 'hazard_1to5', 'hazard_driver', 'vulnerability_1to5', 'risk_1to25', 'risk_level', 'model_agreement', 'risk_low_confidence', 'uncertainty_1to5', 'uncertainty_level'];
+    'max_wind_72h_kn', 'max_wave_72h_m', 'propulsion', 'cargo', 'loa_m', 'rough_weather_chance_pct', 'rough_weather_driver', 'rough_weather_level', 'eta_early_utc', 'eta_late_utc', 'position_radius90_nm', 'position_level', 'speed_est_kn', 'speed_sd_kn'];
   const q = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const r2 = v => (v == null ? null : Math.round(v * 100) / 100);
   const mx = (rows, k) => rows.reduce((m, r) => (r[k] != null && (m == null || r[k] > m) ? r[k] : m), null);
@@ -554,8 +611,8 @@ function exportCsv() {
     const v = S.voy[f.mmsi] || {}, iso = ms => (ms ? new Date(ms).toISOString() : null);
     lines.push([f.name, opOf(f).name, v.to?.code, v.to?.name, v.source, v.raw, r2(v.distNm), iso(v.etaMs), iso(v.arrived ? null : v.calcEtaMs), f.tech, f.mmsi, p.time ? new Date(fixTime(p)).toISOString() : '', r2(u?.ageH), p.lat, p.lon, r2(u?.est[0]), r2(u?.est[1]), r2(u?.radiusNm),
       p.sog, p.cog, p.navStatus, p.destination, n.kn, n.spread, n.dir, n.gust, n.wave, n.per, n.swh, n.swp, n.cur, n.vis, n.pres, d.pressureDrop12h,
-      mx(rows, 'kn'), mx(rows, 'wave'), f.propulsion, f.cargo, f.loa, rk?.H.score, rk?.H.driver, rk?.V.score, rk?.score, rk?.label, rk?.agreement.label, rk ? rk.lowConfidence : null,
-      u ? u.score : 5, u ? u.label : 'No data'].map(q).join(','));
+      mx(rows, 'kn'), mx(rows, 'wave'), f.propulsion, f.cargo, f.loa, rk?.score, rk?.peak.driver, rk?.label, iso(v.etaWin?.early), iso(v.etaWin?.late),
+      r2(u?.radiusNm), u ? u.label : 'No data', r2(u?.speed.mean), r2(u?.speed.sd)].map(q).join(','));
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
@@ -573,9 +630,14 @@ function setSide(open, focus = false) {
   $('side-show').hidden = open;
   $('side-hide').setAttribute('aria-expanded', String(open)); $('side-show').setAttribute('aria-expanded', String(open));
   document.documentElement.style.setProperty('--top-h', `${document.querySelector('.top').offsetHeight + ($('demo').hidden ? 0 : $('demo').offsetHeight)}px`);
-  map.invalidateSize();
+  map.resize(); padMap();
   if (focus) (open ? $(`t-${S.tab}`) : $('side-show')).focus();
 }
+// phone: the panel is a bottom sheet with three heights
+const SHEET = ['min', 'mid', 'max'];
+function setSheet(s) { for (const k of SHEET) document.body.classList.toggle(`sheet-${k}`, k === s); S.sheet = s; }
+$('sheet-handle').addEventListener('click', () => setSheet(SHEET[(SHEET.indexOf(S.sheet) + 1) % 3]));
+setSheet('mid');
 $('side-hide').addEventListener('click', () => setSide(false, true));
 $('side-show').addEventListener('click', () => setSide(true, true));
 
@@ -685,7 +747,7 @@ function renderOpsTab() {
     return `<article class="card opcard">
       <div class="oph"><h3>${esc(o.name)}</h3><span class="opn">${esc(ships.length)} ship${ships.length === 1 ? '' : 's'}</span></div>
       <p class="sub">${esc(o.kind || '')}${o.country ? ` · ${esc(o.country)}` : ''}</p>
-      <div class="optags">${techs.map(t => `<span class="tech t-${esc(t)}">${esc(TECH[t] || t)}</span>`).join('')}${worst ? `<span class="mute">highest risk</span>${badge('risk', worst)}` : ''}</div>
+      <div class="optags">${techs.map(t => `<span class="tech t-${esc(t)}">${esc(TECH[t] || t)}</span>`).join('')}${worst ? `<span class="mute">roughest</span>${badge('risk', worst)}` : ''}</div>
       ${o.note ? `<p class="opnote">${esc(o.note)}</p>` : ''}
       <div class="mates">${ships.map(m => `<button type="button" class="mate" data-m="${esc(m.mmsi)}">${esc(m.name)}</button>`).join('')}</div>
       <div class="links">${link(o.website, 'Website')}${link(o.tracker, 'Live fleet tracker')}${link(o.schedule, 'Schedule')}${o.sources?.length ? `<span class="key">Sources: ${o.sources.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">[${i + 1}]</a>`).join(' ')}</span>` : ''}</div>
@@ -707,8 +769,7 @@ async function refreshPositions() {
   if (!(await refreshPositions())) return;
   showTab(S.tab);
   setSide(store.get('wfl.sideOpen', true));
-  const pts = fixed().map(f => S.unc[f.mmsi].est);
-  if (pts.length > 1) map.fitBounds(pts, { padding: [30, 30], maxZoom: 5 });
+  padMap();
   scheduleGrid();
   await loadWeather(); renderAll();
   let stamp = S.updatedAt;

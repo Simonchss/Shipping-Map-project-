@@ -1,10 +1,10 @@
-# Wind Fleet Live: notes for Claude
+# MARGos: notes for Claude
 
-Live map of 83 low-emission ships (16 wind-powered, 67 battery-electric / battery-hybrid) with AIS positions, a 72 h three-model weather forecast along each route, and risk + position-uncertainty scores.
+Live 3D globe of 83 low-emission ships (16 wind-powered, 67 battery-electric / battery-hybrid) with AIS positions, a 72 h three-model weather forecast along each route, and Bayesian predictions: chance of rough weather, position (± nm, 90 %) and arrival window (80 %).
 
 - Live site: https://simonchss.github.io/Shipping-Map-project-/
 - Repo: https://github.com/Simonchss/Shipping-Map-project- (branch `main`, public)
-- README.md is the full reference (data sources, scoring method, how destinations work). Read it before changing scoring or data.
+- README.md is the full reference (data sources, prediction method, how destinations work). Read it before changing predictions or data.
 
 ## How it runs
 
@@ -16,13 +16,14 @@ Live map of 83 low-emission ships (16 wind-powered, 67 battery-electric / batter
 ## Code map
 
 - `site/index.html`: header (title + status), sidebar with tabs Fleet / Weather / Operators / Method, collapsible filters, footer with the ⋯ menu, map.
+- Map: MapLibre GL 5 globe with Esri World Imagery; ships, ports and weather arrows are HTML markers, lines and areas are GeoJSON layers (`put(name, features)`).
 - `site/app.js`: all UI. Key functions: `loadFleet`, `loadPositions`, `loadWeather` (merges the shared forecast and fetches only missing or moved ships), `renderList`, `renderShips`, `hoverCard`, `renderDetail`, `select`, `showTab`, `setSide` (map-only mode), `setFiltersOpen`, `renderWeatherTab`, `renderOpsTab`, `exportCsv`.
-- `site/scoring.js`, `site/weather-core.js`, `site/voyage-core.js`: shared by the browser and the Node scripts (attach to `globalThis`).
+- `site/bayes.js` (predictions and the Method tab text), `site/scoring.js` (small helpers only), `site/weather-core.js`, `site/voyage-core.js`: shared by the browser and the Node scripts (attach to `globalThis`).
 - `site/data/fleet.json` (ships), `operators.json` (operators with source links), `voyages.json` (operator schedules), `ports.json` (port gazetteer + aliases for AIS destinations).
 
 ## Conventions
 
-- After changing any file in `site/`, bump the `?v=N` on all asset links in `site/index.html` (currently `v=18`) so browsers load the new version.
+- After changing any file in `site/`, bump the `?v=N` on all asset links in `site/index.html` (currently `v=19`) so browsers load the new version.
 - Adding a ship: append to `fleet.json` with a verified MMSI (match name, flag, type and length, plus IMO, via `https://ais.openwaters.io/v1/vessels?q=NAME&max_age=all`), add its operator to `operators.json` with a source URL for the battery or wind installation, and push.
 - Unrecognised AIS destinations show as raw text: add the port (UN/LOCODE, name, lat/lon, aliases) to `ports.json`.
 - Test locally with `cd site && python3 -m http.server 8000`, then check the live site after the Actions run finishes.
@@ -32,5 +33,5 @@ Live map of 83 low-emission ships (16 wind-powered, 67 battery-electric / batter
 
 1. Scheduled runs: GitHub never started the 10-minute cron because earlier commits were pushed by an app ("Claude" author). The schedule was re-saved from Simon's account on 3 Dec; verify on the Actions page that `schedule` runs appear. Commits made from this folder with Simon's own git identity keep it registered. GitHub pauses schedules after 60 days without commits.
 2. About 24 ships report destinations not in `ports.json` (e.g. NOBVK Brevik, PORT FOURCHON, MC546 offshore block).
-3. The site is still titled "Wind Fleet Live" although it now includes battery ships; a rename is pending Simon's choice.
+3. Renamed to MARGos on 3 Dec 2026 (redesign: dark 3D globe, Bayesian predictions). The repo and URL keep their old names. The prediction limits and error growth in `bayes.js` are sensible defaults, not yet tuned against outcomes.
 4. Only ships heard by free terrestrial AIS are shown; Chinese electric ships (COSCO Green Water 01/02, Ningyuan Dian Kun) are missing for that reason.
