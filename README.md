@@ -142,6 +142,23 @@ All numbers and assumptions are in `site/bayes.js`. The site's Method tab is gen
 
 **3. Arrival window (80 %).** Distance to go divided by the learned speed, using its 10th and 90th percentiles for the early and late ends.
 
+### Forecast checks and self-calibration
+
+`scripts/score.mjs` runs after the weather step on every update. It scores earlier predictions against what happened, using proper scoring rules as recommended in *Evaluating Probabilistic Forecasts for Maritime Engineering Operations* (TIDE-ITRH/scoringrules). All are "lower is better":
+
+| Score | What it checks | Used for |
+|---|---|---|
+| Squared error (SE) | the forecast mean | positions, wind, waves |
+| Dawid–Sebastiani (DSS) | the spread and tails | positions, wind, waves |
+| CRPS (1-D, closed form) / energy score (2-D, Monte Carlo) | the whole distribution | wind and waves / positions |
+| Brier | the yes/no "rough" probability per forecast hour | wind and waves |
+| Coverage | share of fixes inside the 90 % circle | positions |
+
+- **Positions:** the forecast from a ship's earlier fix (at least 1 h earlier, at most 48 h, moving ships only) is compared with its next AIS fix.
+- **Weather:** forecasts are kept for 72 h (one every ~6 h per ship) and each forecast hour is compared with the fresh model analysis (lead time 0) at the same time and place, in lead-time buckets 0–12, 12–24, 24–48 and 48–72 h. The analysis is itself a model estimate, not an instrument reading.
+- **Self-calibration:** for a correctly sized normal forecast the standardized squared error averages 1 per dimension. From exponentially weighted averages (about the last 50 checks), each σ gets a factor k = √(mean z²), clamped to 0.5–4 and applied once 20 checks exist. The site loads `data/scores.json`, applies the factors to every prediction, and shows the results on the Method tab under "How good are the predictions?".
+- **Files:** `data/scores.json` (small, for visitors) and `data/score-state.json` (scores plus pending forecasts, read by the next run through `PREVIOUS_SCORES_URL`). Like positions and weather they are deployed, not committed.
+
 Shown but not part of the predictions: a pressure fall of 8+ hPa within 12 h (deepening low), steep seas, ocean currents and visibility. `site/scoring.js` still holds small helpers (forecast horizon, wave steepness, pressure-drop threshold).
 
 ### Limits, stated plainly
@@ -159,6 +176,7 @@ Shown but not part of the predictions: a pressure fall of 8+ hPa within 12 h (de
 cd site && python3 -m http.server 8000                   # open http://localhost:8000
 node scripts/fetch-ais.mjs                                # refresh positions (Node 22+)
 node scripts/fetch-weather.mjs                            # refresh route weather
+node scripts/score.mjs                                    # score past predictions, update calibration
 ```
 
 Data: AIS: Open Waters AIS (contains information from the Open Waters AIS volunteer database), Fintraffic / digitraffic.fi (CC BY 4.0) · Weather © Open-Meteo (CC BY 4.0; ECMWF, NOAA, DWD models) · Globe imagery © Esri, Maxar, Earthstar Geographics; drawn with MapLibre GL.

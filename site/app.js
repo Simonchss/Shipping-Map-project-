@@ -161,7 +161,12 @@ addEventListener('resize', padMap);
 
 $('wind-scale').innerHTML = WIND.map(([t, c]) => `<span style="background:${c}">${t}</span>`).join('');
 $('wave-scale').innerHTML = WAVE.map(([t, c], i) => `<span style="background:${c};color:${i > 3 ? '#fff' : '#0b2a36'}">${t}</span>`).join('');
-$('method').innerHTML = BY.methodHtml();
+$('method').innerHTML = BY.methodHtml(null);
+// Forecast checks from scripts/score.mjs: their calibration factors re-size every uncertainty.
+async function loadScores() {
+  try { const r = await fetch(`data/scores.json?t=${Date.now()}`); if (r.ok) { S.scores = await r.json(); BY.setCalibration(S.scores.calib); } } catch {}
+  $('method').innerHTML = BY.methodHtml(S.scores);
+}
 
 // ---------- data ----------
 async function loadFleet() {
@@ -766,6 +771,7 @@ async function refreshPositions() {
 }
 (async () => {
   try { await loadFleet(); } catch { $('status').textContent = 'Could not load fleet list'; return; }
+  await loadScores();
   if (!(await refreshPositions())) return;
   showTab(S.tab);
   setSide(store.get('wfl.sideOpen', true));
@@ -774,7 +780,7 @@ async function refreshPositions() {
   await loadWeather(); renderAll();
   let stamp = S.updatedAt;
   setInterval(async () => { if (await refreshPositions() && S.updatedAt !== stamp) { stamp = S.updatedAt; await loadWeather(); renderAll(); } }, POS_REFRESH_MS);
-  setInterval(async () => { await loadWeather(); renderAll(); S.grid = null; loadGrid(); }, WX_REFRESH_MS);
+  setInterval(async () => { await loadScores(); await loadWeather(); renderAll(); S.grid = null; loadGrid(); }, WX_REFRESH_MS);
   setInterval(renderStatus, 60e3);
 })();
 }

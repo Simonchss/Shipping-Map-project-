@@ -9,8 +9,8 @@ Live 3D globe of 83 low-emission ships (16 wind-powered, 67 battery-electric / b
 ## How it runs
 
 - Static site in `site/`, deployed to GitHub Pages by `.github/workflows/update-and-deploy.yml` on every push to `main`, on manual runs, and on a 10-minute schedule.
-- Each run: `scripts/fetch-ais.mjs` (Open Waters AIS REST, anonymous, max 10 MMSIs per request; Fintraffic only for ships in or near the Baltic) then `scripts/fetch-weather.mjs` (Open-Meteo, ECMWF + GFS + ICON consensus plus marine).
-- Data files `positions.json` and `weather.json` are NOT committed: each run reads the previously deployed copy (PREVIOUS_URL) and redeploys. Do not commit them.
+- Each run: `scripts/fetch-ais.mjs` (Open Waters AIS REST, anonymous, max 10 MMSIs per request; Fintraffic only for ships in or near the Baltic) then `scripts/fetch-weather.mjs` (Open-Meteo, ECMWF + GFS + ICON consensus plus marine), then `scripts/score.mjs` (scores past predictions with SE, Dawid–Sebastiani, CRPS / energy score and Brier, and learns the calibration factors that `bayes.js` applies; `continue-on-error`).
+- Data files `positions.json`, `weather.json`, `scores.json` and `score-state.json` are NOT committed: each run reads the previously deployed copy (PREVIOUS_URL, PREVIOUS_WEATHER_URL, PREVIOUS_SCORES_URL) and redeploys. Do not commit them.
 - Weather budget: full recompute about every 6 h (WEATHER_MAX_AGE_MIN 340); between runs only ships that moved > 0.5° are recomputed; locations are deduplicated to 0.05°; requests are paced with 429 retries and a 4-minute deadline; the weather step is `continue-on-error`. Keep it inside Open-Meteo's free limits (10k calls/day, 600/min).
 
 ## Code map
@@ -23,7 +23,7 @@ Live 3D globe of 83 low-emission ships (16 wind-powered, 67 battery-electric / b
 
 ## Conventions
 
-- After changing any file in `site/`, bump the `?v=N` on all asset links in `site/index.html` (currently `v=20`) so browsers load the new version.
+- After changing any file in `site/`, bump the `?v=N` on all asset links in `site/index.html` (currently `v=21`) so browsers load the new version.
 - Adding a ship: append to `fleet.json` with a verified MMSI (match name, flag, type and length, plus IMO, via `https://ais.openwaters.io/v1/vessels?q=NAME&max_age=all`), add its operator to `operators.json` with a source URL for the battery or wind installation, and push.
 - Unrecognised AIS destinations show as raw text: add the port (UN/LOCODE, name, lat/lon, aliases) to `ports.json`.
 - Test locally with `cd site && python3 -m http.server 8000`, then check the live site after the Actions run finishes.
@@ -33,5 +33,5 @@ Live 3D globe of 83 low-emission ships (16 wind-powered, 67 battery-electric / b
 
 1. Scheduled runs: GitHub never started the 10-minute cron because earlier commits were pushed by an app ("Claude" author). The schedule was re-saved from Simon's account on 3 Dec; verify on the Actions page that `schedule` runs appear. Commits made from this folder with Simon's own git identity keep it registered. GitHub pauses schedules after 60 days without commits.
 2. About 24 ships report destinations not in `ports.json` (e.g. NOBVK Brevik, PORT FOURCHON, MC546 offshore block).
-3. Renamed to MARGos on 3 Dec 2026 (redesign: dark 3D globe, Bayesian predictions). The repo and URL keep their old names. The prediction limits and error growth in `bayes.js` are sensible defaults, not yet tuned against outcomes.
+3. Renamed to MARGos on 3 Dec 2026 (redesign: dark 3D globe, Bayesian predictions). The repo and URL keep their old names. The prediction limits and error growth in `bayes.js` are starting values; since 3 Dec 2026 `score.mjs` re-sizes the uncertainty automatically from forecast checks (see the Method tab). The scoring-rules reference code is in `~/Desktop/Shipping and work/scoringrules-main`.
 4. Only ships heard by free terrestrial AIS are shown; Chinese electric ships (COSCO Green Water 01/02, Ningyuan Dian Kun) are missing for that reason.
