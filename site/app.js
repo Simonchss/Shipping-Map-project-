@@ -283,6 +283,7 @@ $('sort').addEventListener('change', e => { S.f.sort = e.target.value; store.set
 // ---------- follow: chosen ships, types or operators; what changed since you last looked ----------
 const FOL = Object.assign({ ships: [], tech: [], ops: [] }, store.get('wfl.follow', {}));
 S.folOnly = store.get('wfl.folOnly', false); S.notify = store.get('wfl.notify', false); S.track = null;
+const BRIEF_EVERY_MS = 6 * 36e5; // starred ships get a brief update in the feed every 6 h
 const RANK = { Low: 0, Moderate: 1, High: 2, Severe: 3 };
 const isFol = f => FOL.ships.includes(f.mmsi) || FOL.tech.includes(f.tech) || FOL.ops.includes(f.operatorId);
 const folShips = () => S.fleet.filter(isFol);
@@ -319,7 +320,9 @@ function checkFollow(silent = false) {
       if (b.b && a.b && RANK[a.b] >= 2 && RANK[b.b] <= 1) add(f, `weather easing (${b.sc}% rough)`, '#2a9d6f');
       if (b.t - a.t > 0 && now - a.t > 6 * 36e5 && now - b.t < 36e5) add(f, `AIS signal back after ${durTxt(b.t - a.t)}`, '#c6dd6a');
     }
-    seen[f.mmsi] = { ...b, b: b.b ?? a?.b ?? null, sc: b.sc ?? a?.sc ?? null };
+    let bt = a?.bt ?? now;
+    if (FOL.ships.includes(f.mmsi) && now - bt >= BRIEF_EVERY_MS && S.wx[f.mmsi]) { const br = brief(f); if (br) { add(f, br.text, '#7fd4ff'); bt = now; } }
+    seen[f.mmsi] = { ...b, b: b.b ?? a?.b ?? null, sc: b.sc ?? a?.sc ?? null, bt };
   }
   store.set('wfl.seen', seen);
   if (!fresh.length) return;
@@ -347,9 +350,14 @@ function renderFollow() {
   const pills = [...FOL.tech.map(t => pill('tech', t, `all ${TECH[t] || t}`)), ...FOL.ops.map(o => pill('ops', o, opOf({ operatorId: o }).name)),
     ...FOL.ships.map(m => { const f = S.fleet.find(x => x.mmsi === m); return f ? pill('ships', m, f.name) : ''; })].join('');
   const canNotify = 'Notification' in window;
+  const order = folShips().filter(f => S.pos[f.mmsi]?.lat != null)
+    .sort((x, y) => (FOL.ships.includes(y.mmsi) - FOL.ships.includes(x.mmsi)) || (!!S.unc[y.mmsi]?.moving - !!S.unc[x.mmsi]?.moving) || ((S.risk[y.mmsi]?.score ?? 0) - (S.risk[x.mmsi]?.score ?? 0)));
+  const shown = S.briefAll ? order : order.slice(0, 5), briefs = shown.map(f => [f, brief(f)]).filter(x => x[1]);
   el.innerHTML = `<div class="fh"><b>Following</b><span class="mute">${esc(n)} ship${n === 1 ? '' : 's'}</span>
       ${canNotify ? `<button type="button" class="mini" id="fol-notify" aria-pressed="${S.notify && Notification.permission === 'granted'}" title="Browser alerts while this page is open">${S.notify && Notification.permission === 'granted' ? 'Alerts on' : 'Alerts off'}</button>` : ''}</div>
     <div class="fpills">${pills}</div>
+    ${briefs.length ? `<ul class="fbrief">${briefs.map(([f, b]) => briefHtml(f, b)).join('')}</ul>${order.length > 5 ? `<button type="button" class="mini ghost" id="fol-more">${S.briefAll ? 'Show fewer' : `Show all ${order.length}`}</button>` : ''}` : ''}
+    ${ev.length ? '<b class="fsub">Changes</b>' : ''}
     ${ev.length ? `<ul class="fev">${ev.map(e => `<li><button type="button" data-m="${esc(e.m)}"><i style="background:${e.c}"></i><b>${esc(e.n)}</b> ${esc(e.txt)}<span>${esc(ago(Date.now() - e.t))}</span></button></li>`).join('')}</ul>
       <button type="button" class="mini ghost" id="fol-clear">Clear changes</button>`
     : '<p class="fnote">Departures, arrivals, new destinations and rough-weather changes for these ships will show up here.</p>'}`;
@@ -360,6 +368,7 @@ $('folbtn').addEventListener('click', () => {
 });
 $('folfeed').addEventListener('click', async e => {
   const u = e.target.closest('[data-unfol]'); if (u) return toggleFol(u.dataset.unfol, u.dataset.unfol === 'ships' ? Number(u.dataset.v) : u.dataset.v);
+  if (e.target.closest('#fol-more')) { S.briefAll = !S.briefAll; return renderFollow(); }
   if (e.target.closest('#fol-clear')) { store.set('wfl.events', []); return renderFollow(); }
   if (e.target.closest('#fol-notify')) {
     if (S.notify && Notification.permission === 'granted') S.notify = false;
@@ -368,6 +377,37 @@ $('folfeed').addEventListener('click', async e => {
   }
   const m = e.target.closest('[data-m]'); if (m && Number(m.dataset.m) !== S.selected) select(Number(m.dataset.m));
 });
+// short brief: distance sailed in the last 24 h, conditions now, and whether it keeps its ETA
+function sailed24(f) {
+  const p = S.pos[f.mmsi], t = p?.track || [], from = Date.now() - 24 * 36e5;
+  const pts = t.filter(x => x[0] + S.timeShift >= from).map(x => [x[1], x[2]]);
+  if (p?.lat != null) pts.push([p.lat, p.lon]);
+  let nm = 0; for (let i = 1; i < pts.length; i++) nm += VC.distanceNm(pts[i - 1], pts[i]);
+  const first = t.find(x => x[0] + S.timeShift >= from), hrs = first ? (fixTime(p) - first[0] - S.timeShift) / 36e5 : 0;
+  return { nm, hrs };
+}
+function etaTxt(f, o) {
+  const v = S.voy[f.mmsi];
+  if (!v?.to) return null;
+  if (v.arrived) return { t: `at ${v.to.name}`, c: '#9fd3e6' };
+  if (!v.calcEtaMs || !v.etaWin) return { t: `→ ${v.to.name}, not moving`, c: '#8b989f' };
+  const rough = o?.spell && o.spell.from.ts * 1000 < v.etaWin.late;
+  const tail = rough ? ', rough weather en route' : '';
+  if (!v.etaMs) return { t: `→ ${v.to.name}, arrives ~${winTxt(v.etaWin)}${tail}`, c: rough ? '#e0572e' : '#9fd3e6' };
+  const eta = dateTxt(v.etaMs);
+  if (v.etaMs < v.etaWin.early) return { t: `likely ~${durTxt(v.calcEtaMs - v.etaMs)} late for ETA ${eta}${tail}`, c: '#e0572e' };
+  if (v.etaMs > v.etaWin.late) return { t: `likely ~${durTxt(v.etaMs - v.calcEtaMs)} early for ETA ${eta}`, c: '#7cc8a4' };
+  return rough ? { t: `on track for ETA ${eta}, but rough weather may delay it`, c: '#c98a1b' } : { t: `on track for ETA ${eta}`, c: '#2a9d6f' };
+}
+function brief(f) {
+  const p = S.pos[f.mmsi], u = S.unc[f.mmsi]; if (!p || p.lat == null || !u) return null;
+  const o = outlook(f), n = S.wx[f.mmsi]?.rows?.[0], c = o && consequence(o), sv = sailed24(f), e = etaTxt(f, o);
+  const move = sv.nm >= 2 ? `sailed ${fmt(sv.nm)} nm in ${sv.hrs >= 20 ? '24' : Math.max(1, Math.round(sv.hrs))} h${sv.hrs >= 1 ? ` (${fmt(sv.nm / Math.max(1, sv.hrs), 1)} kn avg)` : ''}` : (u.moving ? `under way at ${fmt(p.sog, 1)} kn (no track in the last 24 h)` : (p.navStatus || 'stationary').toLowerCase());
+  const cond = n ? `${fmt(n.kn)} kn wind${n.wave != null ? `, ${fmt(n.wave, 1)} m sea` : ''}` : '';
+  const out = c && c.head !== 'Fine next 3 days' ? c.head.toLowerCase() : 'fine next 3 days';
+  return { move, cond, out, oc: c?.color || '#2a9d6f', eta: e, text: [move, cond && `${cond}, ${out}`, e?.t].filter(Boolean).join(' · ') };
+}
+const briefHtml = (f, b) => `<li><button type="button" data-m="${esc(f.mmsi)}"><b>${esc(f.name)}</b><span class="bl">${esc(b.move)}</span>${b.cond ? `<span class="bl"><i style="background:${b.oc}"></i>${esc(b.cond)}, ${esc(b.out)}</span>` : ''}${b.eta ? `<span class="bl"><i style="background:${b.eta.c}"></i>${esc(b.eta.t)}</span>` : ''}</button></li>`;
 // keep the tracked ship in the middle of the map on every refresh, until the map is dragged
 function followCam() {
   const p = S.track && S.pos[S.track]; if (!p) return;
