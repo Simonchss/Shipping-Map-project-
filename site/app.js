@@ -245,7 +245,8 @@ function visibleShips() {
     (S.f.op === 'all' || f.operatorId === S.f.op) &&
     (S.f.risk === 'all' || S.risk[f.mmsi]?.label === S.f.risk) &&
     (S.f.tech === 'all' || f.tech === S.f.tech) &&
-    (S.f.status === 'all' || statusOf(f) === S.f.status));
+    (S.f.status === 'all' || statusOf(f) === S.f.status) &&
+    (!S.folOnly || isFol(f)));
   const key = {
     risk: f => -(S.risk[f.mmsi]?.score ?? -1),
     wind: f => -(S.wx[f.mmsi]?.rows?.[0]?.kn ?? -1),
@@ -254,7 +255,7 @@ function visibleShips() {
     arrival: f => { const v = S.voy[f.mmsi]; return v?.arrived ? Infinity : (v?.calcEtaMs ?? v?.etaMs ?? Infinity); },
     operator: f => `${opOf(f).name} ${f.name}`.toLowerCase(),
   }[S.f.sort];
-  return list.sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : 0; });
+  return list.sort((a, b) => { const fa = isFol(a), fb = isFol(b); if (fa !== fb) return fa ? -1 : 1; const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : 0; });
 }
 function renderChips() {
   const count = pred => S.fleet.filter(pred).length;
@@ -277,6 +278,103 @@ document.querySelector('.filters').addEventListener('click', e => {
 });
 $('q').addEventListener('input', e => { S.f.q = e.target.value; renderList(); });
 $('sort').addEventListener('change', e => { S.f.sort = e.target.value; store.set('wfl.sort', S.f.sort); renderList(); });
+
+
+// ---------- follow: chosen ships, types or operators; what changed since you last looked ----------
+const FOL = Object.assign({ ships: [], tech: [], ops: [] }, store.get('wfl.follow', {}));
+S.folOnly = store.get('wfl.folOnly', false); S.notify = store.get('wfl.notify', false); S.track = null;
+const RANK = { Low: 0, Moderate: 1, High: 2, Severe: 3 };
+const isFol = f => FOL.ships.includes(f.mmsi) || FOL.tech.includes(f.tech) || FOL.ops.includes(f.operatorId);
+const folShips = () => S.fleet.filter(isFol);
+const folAny = () => FOL.ships.length + FOL.tech.length + FOL.ops.length > 0;
+function toggleFol(kind, v) {
+  const a = FOL[kind], i = a.indexOf(v);
+  if (i >= 0) a.splice(i, 1); else a.push(v);
+  store.set('wfl.follow', FOL);
+  if (!folAny() && S.folOnly) { S.folOnly = false; store.set('wfl.folOnly', false); }
+  checkFollow(true); renderList(); renderDetail();
+}
+const starBtn = (f, cls = 'star') => `<button type="button" class="${cls}" data-star="${esc(f.mmsi)}" aria-pressed="${isFol(f)}" title="${isFol(f) ? 'Following (click to stop)' : 'Follow this ship'}" aria-label="${isFol(f) ? 'Stop following' : 'Follow'} ${esc(f.name)}">${isFol(f) ? '★' : '☆'}</button>`;
+// one comparable snapshot per followed ship; differences between refreshes become events
+function snapOf(f) {
+  const p = S.pos[f.mmsi], v = S.voy[f.mmsi], rk = S.risk[f.mmsi];
+  if (!p || p.lat == null) return null;
+  return { s: statusOf(f), b: rk?.label ?? null, sc: rk?.score ?? null, to: v?.to?.code ?? null, at: v?.arrived ? v.to?.code ?? null : null, t: fixTime(p) };
+}
+function checkFollow(silent = false) {
+  const seen = store.get('wfl.seen', {}), events = store.get('wfl.events', []), fresh = [], now = Date.now();
+  const add = (f, txt, c) => fresh.push({ t: now, m: f.mmsi, n: f.name, txt, c });
+  for (const f of folShips()) {
+    const a = seen[f.mmsi], b = snapOf(f);
+    if (!b) continue;
+    if (a) {
+      const portName = c => S.ports[c]?.name || c;
+      if (a.s === 'port' && b.s === 'underway') add(f, 'left port, now under way', '#7cc8a4');
+      if (a.s === 'underway' && b.s === 'port') add(f, b.at ? `arrived at ${portName(b.at)}` : 'stopped', '#9fd3e6');
+      if (a.to && b.to && a.to !== b.to) add(f, `new destination: ${portName(b.to)}`, '#9fd3e6');
+      if (b.b && a.b && RANK[b.b] > RANK[a.b] && RANK[b.b] >= 2) {
+        const c = consequence(outlook(f));
+        add(f, `rough weather now ${b.b.toLowerCase()} (${b.sc}%)${c ? `: ${c.head.toLowerCase()}` : ''}`, BY.BANDS[RANK[b.b]][2]);
+      }
+      if (b.b && a.b && RANK[a.b] >= 2 && RANK[b.b] <= 1) add(f, `weather easing (${b.sc}% rough)`, '#2a9d6f');
+      if (b.t - a.t > 0 && now - a.t > 6 * 36e5 && now - b.t < 36e5) add(f, `AIS signal back after ${durTxt(b.t - a.t)}`, '#c6dd6a');
+    }
+    seen[f.mmsi] = { ...b, b: b.b ?? a?.b ?? null, sc: b.sc ?? a?.sc ?? null };
+  }
+  store.set('wfl.seen', seen);
+  if (!fresh.length) return;
+  store.set('wfl.events', [...fresh, ...events].filter(e => now - e.t < 7 * 864e5).slice(0, 40));
+  if (silent) return;
+  toast(fresh);
+  if (S.notify && 'Notification' in window && Notification.permission === 'granted')
+    for (const e of fresh.slice(0, 3)) try { new Notification(`MARGos: ${e.n}`, { body: e.txt, tag: `margos-${e.m}` }); } catch {}
+}
+let toastTimer = null;
+function toast(list) {
+  const el = $('toast');
+  el.innerHTML = list.slice(0, 3).map(e => `<button type="button" class="tst" data-m="${esc(e.m)}" style="--c:${e.c}"><b>${esc(e.n)}</b> ${esc(e.txt)}</button>`).join('') + (list.length > 3 ? `<span class="tmore">+${list.length - 3} more in Following</span>` : '');
+  el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 9000);
+}
+$('toast').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b?.dataset.m) { $('toast').hidden = true; if (S.selected !== Number(b.dataset.m)) select(Number(b.dataset.m)); } });
+function renderFollow() {
+  const el = $('folfeed'), n = folShips().length;
+  $('folbtn').setAttribute('aria-pressed', String(S.folOnly));
+  $('folbtn').querySelector('b').textContent = n || '';
+  if (!folAny()) { el.hidden = true; return; }
+  el.hidden = false;
+  const ev = store.get('wfl.events', []).slice(0, 6);
+  const pill = (kind, v, label) => `<button type="button" class="fpill" data-unfol="${esc(kind)}" data-v="${esc(v)}" aria-label="Stop following ${esc(label)}">★ ${esc(label)}<span aria-hidden="true">×</span></button>`;
+  const pills = [...FOL.tech.map(t => pill('tech', t, `all ${TECH[t] || t}`)), ...FOL.ops.map(o => pill('ops', o, opOf({ operatorId: o }).name)),
+    ...FOL.ships.map(m => { const f = S.fleet.find(x => x.mmsi === m); return f ? pill('ships', m, f.name) : ''; })].join('');
+  const canNotify = 'Notification' in window;
+  el.innerHTML = `<div class="fh"><b>Following</b><span class="mute">${esc(n)} ship${n === 1 ? '' : 's'}</span>
+      ${canNotify ? `<button type="button" class="mini" id="fol-notify" aria-pressed="${S.notify && Notification.permission === 'granted'}" title="Browser alerts while this page is open">${S.notify && Notification.permission === 'granted' ? 'Alerts on' : 'Alerts off'}</button>` : ''}</div>
+    <div class="fpills">${pills}</div>
+    ${ev.length ? `<ul class="fev">${ev.map(e => `<li><button type="button" data-m="${esc(e.m)}"><i style="background:${e.c}"></i><b>${esc(e.n)}</b> ${esc(e.txt)}<span>${esc(ago(Date.now() - e.t))}</span></button></li>`).join('')}</ul>
+      <button type="button" class="mini ghost" id="fol-clear">Clear changes</button>`
+    : '<p class="fnote">Departures, arrivals, new destinations and rough-weather changes for these ships will show up here.</p>'}`;
+}
+$('folbtn').addEventListener('click', () => {
+  if (!folAny()) { toast([{ m: '', n: 'Nothing followed yet.', txt: 'Tap ☆ on a ship, or follow a ship type or operator from a ship’s details.', c: '#f2c84b' }]); return; }
+  S.folOnly = !S.folOnly; store.set('wfl.folOnly', S.folOnly); renderList();
+});
+$('folfeed').addEventListener('click', async e => {
+  const u = e.target.closest('[data-unfol]'); if (u) return toggleFol(u.dataset.unfol, u.dataset.unfol === 'ships' ? Number(u.dataset.v) : u.dataset.v);
+  if (e.target.closest('#fol-clear')) { store.set('wfl.events', []); return renderFollow(); }
+  if (e.target.closest('#fol-notify')) {
+    if (S.notify && Notification.permission === 'granted') S.notify = false;
+    else S.notify = (await Notification.requestPermission()) === 'granted';
+    store.set('wfl.notify', S.notify); return renderFollow();
+  }
+  const m = e.target.closest('[data-m]'); if (m && Number(m.dataset.m) !== S.selected) select(Number(m.dataset.m));
+});
+// keep the tracked ship in the middle of the map on every refresh, until the map is dragged
+function followCam() {
+  const p = S.track && S.pos[S.track]; if (!p) return;
+  const u = S.unc[S.track];
+  map.easeTo({ center: ll(u?.est || [p.lat, p.lon]), offset: [0, 110], duration: 1200 });
+}
+map.on('dragstart', () => { if (S.track) { S.track = null; renderDetail(); } });
 
 // ---------- fleet list ----------
 const nmTxt = r => fmt(r, r < 10 ? 1 : 0);
@@ -359,12 +457,12 @@ function voyLine(v) {
 function shipCard(f) {
   const p = S.pos[f.mmsi], sel = S.selected === f.mmsi;
   if (!p || p.lat == null) {
-    return `<li class="ship nofix${sel ? ' sel' : ''}" tabindex="0" data-m="${esc(f.mmsi)}"><div class="hd"><span class="nm">${esc(f.name)}</span><span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span></div><div class="op">${esc(opOf(f).name)} · no AIS fix yet</div></li>`;
+    return `<li class="ship nofix${sel ? ' sel' : ''}${isFol(f) ? ' fol' : ''}" tabindex="0" data-m="${esc(f.mmsi)}"><div class="hd">${starBtn(f)}<span class="nm">${esc(f.name)}</span><span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span></div><div class="op">${esc(opOf(f).name)} · no AIS fix yet</div></li>`;
   }
   const u = S.unc[f.mmsi], d = S.wx[f.mmsi], n = d?.rows?.[0];
   const moving = u.moving;
-  return `<li class="ship${sel ? ' sel' : ''}" tabindex="0" data-m="${esc(f.mmsi)}">
-    <div class="hd"><span class="nm">${esc(f.name)}</span><span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span><span class="ago">${esc(ago(Date.now() - fixTime(p)))}</span></div>
+  return `<li class="ship${sel ? ' sel' : ''}${isFol(f) ? ' fol' : ''}" tabindex="0" data-m="${esc(f.mmsi)}">
+    <div class="hd">${starBtn(f)}<span class="nm">${esc(f.name)}</span><span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span><span class="ago">${esc(ago(Date.now() - fixTime(p)))}</span></div>
     <div class="op">${esc(opOf(f).name)} · ${moving ? `${esc(fmt(p.sog, 1))} kn ${esc(compass(p.cog))}` : esc(p.navStatus || 'Stationary')}</div>
     ${voyLine(S.voy[f.mmsi])}
     <div class="scores">${badge('risk', S.risk[f.mmsi])}${badge('uncertainty', u)}</div>
@@ -379,10 +477,11 @@ function shipCard(f) {
   </li>`;
 }
 function renderList() {
-  renderChips();
+  renderChips(); renderFollow();
   const list = visibleShips();
   $('fleet').innerHTML = list.map(shipCard).join('');
   $('empty').hidden = list.length > 0;
+  $('empty').textContent = S.folOnly ? 'No followed ships match these filters.' : 'No ships match these filters.';
   $('t-fleet-n').textContent = list.length === S.fleet.length ? S.fleet.length : `${list.length}/${S.fleet.length}`;
   renderFilterSummary();
   renderShips(list);
@@ -401,7 +500,7 @@ function shipIcon(f, p) {
   const body = h == null || !S.unc[f.mmsi]?.moving
     ? `<circle cx="14" cy="14" r="5.5" fill="${col}" stroke="#05080b" stroke-width="1.5"/>`
     : `<path d="M14 4.5 L19.5 21.5 L14 17.5 L8.5 21.5 Z" fill="${col}" stroke="#05080b" stroke-width="1.3" transform="rotate(${h} 14 14)"/>`;
-  return `<div class="mk${sel ? ' sel' : ''}"><svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12" fill="rgba(5,8,11,.35)" stroke="${ring}" stroke-width="2.5"/>${body}</svg><span class="lbl">${esc(f.name)}</span></div>`;
+  return `<div class="mk${sel ? ' sel' : ''}${isFol(f) ? ' fol' : ''}"><svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12" fill="rgba(5,8,11,.35)" stroke="${ring}" stroke-width="2.5"/>${body}</svg><span class="lbl">${isFol(f) ? '★ ' : ''}${esc(f.name)}</span></div>`;
 }
 // Quick card shown when the pointer rests on a ship; built when it opens, so it is always current.
 function hoverCard(f, pinned = false) {
@@ -414,7 +513,7 @@ function hoverCard(f, pinned = false) {
     u.moving && n.a != null && WIND_TECH.has(f.tech) ? `<span>TWA <b>${esc(fmt(Math.abs(n.a)))}°</b></span>` : '',
   ].join('') : '<span class="mute">weather loading…</span>';
   return `<div class="hc">
-    <div class="hc-h"><b>${esc(f.name)}</b><span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span>${pinned ? '<button type="button" class="hc-x" aria-label="Close quick view">×</button>' : ''}</div>
+    <div class="hc-h">${pinned ? starBtn(f, 'star hc-star') : ''}<b>${esc(f.name)}</b><span class="tech t-${esc(f.tech)}">${esc(TECH[f.tech] || '')}</span>${pinned ? '<button type="button" class="hc-x" aria-label="Close quick view">×</button>' : ''}</div>
     <div class="hc-op">${esc(opOf(f).name)} · ${esc(status)}</div>
     ${voyLine(S.voy[f.mmsi])}
     <div class="scores">${badge('risk', S.risk[f.mmsi])}${badge('uncertainty', u)}</div>
@@ -453,7 +552,7 @@ function renderShips(list = visibleShips()) {
       }
     }
     // The selected ship keeps a pinned quick-view card; the others show it on hover.
-    addMk('ships', [p.lat, p.lon], shipIcon(f, p), { z: sel ? 10 : 5, onClick: () => select(f.mmsi), tip: sel ? null : 'card', tipHtml: () => hoverCard(f) });
+    addMk('ships', [p.lat, p.lon], shipIcon(f, p), { z: sel ? 10 : isFol(f) ? 7 : 5, onClick: () => select(f.mmsi), tip: sel ? null : 'card', tipHtml: () => hoverCard(f) });
     if (sel) pin.setLngLat([p.lon, p.lat]).setHTML(hoverCard(f, true)).addTo(map);
   }
   put('dest', dest); put('tracks', tracks); put('unc', unc);
@@ -494,6 +593,7 @@ function renderDetail() {
   const u = S.unc[f.mmsi], rk = S.risk[f.mmsi], d = S.wx[f.mmsi];
   const v = S.voy[f.mmsi], ol = outlook(f);
   const head = `<div class="dhead"><div><h2>${esc(f.name)}</h2><p class="sub"><button type="button" class="oplink" data-op="${esc(f.operatorId)}">${esc(opOf(f).name)}</button> · ${esc(f.rig)} · ${esc(f.loa)} m · MMSI ${esc(f.mmsi)}${p.source ? ` · AIS via ${esc(p.source)}` : ''}</p></div><button class="icon close" type="button" aria-label="Close details"><svg><use href="#i-close"/></svg></button></div>`
+    + folRow(f)
     + (ol ? `<section class="olblock"><h3 class="ch3">Next 3 days for this ship</h3>${strip(ol, true)}${csqLine(ol, true)}</section>` : '')
     + insLines(f)
     + voyageBlock(f, p, v);
@@ -518,6 +618,12 @@ function renderDetail() {
       ${moving ? `<td title="${esc(pointOfSail(r.a))}">${esc(fmt(r.a == null ? null : Math.abs(r.a)))}°${r.a == null ? '' : r.a < 0 ? ' P' : ' S'}</td>` : ''}</tr>`).join('')}
     </tbody></table></div>
     <p class="key">${moving ? 'Green rows: 12–30 kn true wind, 60–150° off the bow, a rough "good sailing" window. ' : ''}Wind in kn, ± is half the spread between ECMWF, GFS and ICON where it exceeds 6 kn.</p>` + operatorBlock(f);
+}
+function folRow(f) {
+  const on = (k, v) => FOL[k].includes(v);
+  const b = (k, v, label) => `<button type="button" class="fbtn" data-fk="${esc(k)}" data-fv="${esc(v)}" aria-pressed="${on(k, v)}">${on(k, v) ? '★' : '☆'} ${esc(label)}</button>`;
+  return `<div class="folrow">${b('ships', f.mmsi, on('ships', f.mmsi) ? 'Following' : 'Follow')}${b('tech', f.tech, `All ${TECH[f.tech] || f.tech}`)}${b('ops', f.operatorId, `All ${opOf(f).name}`)}
+    <button type="button" class="fbtn track" aria-pressed="${S.track === f.mmsi}" title="Keep this ship in the middle of the map on every update">${S.track === f.mmsi ? '◎ Keeping centred' : '◎ Keep centred'}</button></div>`;
 }
 function voyageBlock(f, p, v) {
   if (!v || (!v.to && !v.raw && !v.next)) return '';
@@ -565,6 +671,7 @@ function drawCursor() {
 }
 function select(mmsi) {
   S.selected = S.selected === mmsi ? null : mmsi;
+  if (S.track && S.track !== S.selected) S.track = null;
   const p = S.pos[mmsi];
   if (S.selected && p) {
     // Centre a little north of the ship so the ship and its pinned card above it both stay in view.
@@ -576,11 +683,19 @@ function select(mmsi) {
   renderList(); renderDetail();
   if (S.selected) $('detail').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
-$('map').addEventListener('click', e => { if (e.target.closest('.hc-x')) { e.stopPropagation(); select(S.selected); } });
-$('fleet').addEventListener('click', e => { const li = e.target.closest('.ship'); if (li) select(Number(li.dataset.m)); });
-$('fleet').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const li = e.target.closest('.ship'); if (li) { e.preventDefault(); select(Number(li.dataset.m)); } } });
+$('map').addEventListener('click', e => {
+  if (e.target.closest('.hc-x')) { e.stopPropagation(); select(S.selected); }
+  const st = e.target.closest('[data-star]'); if (st) { e.stopPropagation(); toggleFol('ships', Number(st.dataset.star)); }
+});
+$('fleet').addEventListener('click', e => {
+  const st = e.target.closest('[data-star]'); if (st) return toggleFol('ships', Number(st.dataset.star));
+  const li = e.target.closest('.ship'); if (li) select(Number(li.dataset.m));
+});
+$('fleet').addEventListener('keydown', e => { if (e.target.closest('[data-star]')) return; if (e.key === 'Enter' || e.key === ' ') { const li = e.target.closest('.ship'); if (li) { e.preventDefault(); select(Number(li.dataset.m)); } } });
 $('detail').addEventListener('click', e => {
   if (e.target.closest('.close')) return select(S.selected);
+  if (e.target.closest('.track')) { S.track = S.track === S.selected ? null : S.selected; renderDetail(); return followCam(); }
+  const fb = e.target.closest('[data-fk]'); if (fb) return toggleFol(fb.dataset.fk, fb.dataset.fk === 'ships' ? Number(fb.dataset.fv) : fb.dataset.fv);
   const m = e.target.closest('.mate'); if (m && Number(m.dataset.m) !== S.selected) return select(Number(m.dataset.m));
   const o = e.target.closest('.oplink'); if (o) document.getElementById(`op-${o.dataset.op}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
@@ -963,10 +1078,10 @@ $('ops-list').addEventListener('click', e => { const b = e.target.closest('.mate
 
 // ---------- boot + refresh loops ----------
 function syncHeights() { document.documentElement.style.setProperty('--filters-h', `${document.querySelector('.tabs').offsetHeight + $('filters').offsetHeight + 8}px`); }
-const renderAll = () => { renderStatus(); renderList(); renderDetail(); syncHeights(); };
+const renderAll = () => { checkFollow(); renderStatus(); renderList(); renderDetail(); syncHeights(); };
 async function refreshPositions() {
   try { await loadPositions(); } catch (e) { $('status').textContent = `Could not load positions (${e.message})`; return false; }
-  scoreAll(); renderAll(); return true;
+  scoreAll(); renderAll(); followCam(); return true;
 }
 (async () => {
   try { await loadFleet(); } catch { $('status').textContent = 'Could not load fleet list'; return; }

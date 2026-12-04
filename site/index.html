@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -47,6 +47,7 @@
       <div class="filters" id="filters">
         <div class="fbar">
           <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search ship, operator or port" autocomplete="off"></label>
+          <button type="button" class="ftoggle folbtn" id="folbtn" aria-pressed="false" title="Show only the ships you follow"><span aria-hidden="true">★</span><span class="sr">Show only followed ships</span><b></b></button>
           <button type="button" class="ftoggle" id="ftoggle" aria-expanded="true" aria-controls="fbody"><svg><use href="#i-filter"/></svg><span>Filters</span><b id="fcount" hidden></b><svg class="chev"><use href="#i-chev"/></svg></button>
         </div>
         <div class="fsum" id="fsum" hidden></div>
@@ -75,6 +76,7 @@
           </div>
         </div>
       </div>
+      <section id="folfeed" class="folfeed" hidden aria-live="polite"></section>
       <section id="detail" class="detail" hidden></section>
       <ul id="fleet" class="fleet"></ul>
       <p id="empty" class="empty" hidden>No ships match these filters.</p>
@@ -146,11 +148,12 @@
     <button type="button" class="sideshow" id="side-show" aria-controls="side" aria-expanded="false" hidden><svg><use href="#i-panel"/></svg><span>Show panel</span></button>
   </div>
 </main>
+<div id="toast" class="toast" hidden role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script src="voyage-core.js?v=25"></script>
-<script src="weather-core.js?v=25"></script>
-<script src="scoring.js?v=25"></script>
-<script src="bayes.js?v=25"></script>
-<script src="app.js?v=25"></script>
+<script src="voyage-core.js?v=26"></script>
+<script src="weather-core.js?v=26"></script>
+<script src="scoring.js?v=26"></script>
+<script src="bayes.js?v=26"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>
