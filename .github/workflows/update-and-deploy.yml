@@ -90,5 +90,5 @@ jobs:
           busy=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/update-and-deploy.yml/runs?per_page=20" \
             --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.status == \"queued\" or .status == \"in_progress\" or .status == \"pending\" or .status == \"waiting\" or .status == \"requested\"))] | length")
           if [ "$busy" -gt 0 ]; then echo "Another run is already queued or running; not starting one."; exit 0; fi
-          gh workflow run update-and-deploy.yml --ref main
+          gh workflow run update-and-deploy.yml --ref main --repo "$GITHUB_REPOSITORY"
           echo "Next update started."
