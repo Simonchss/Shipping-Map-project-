@@ -66,3 +66,29 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # GitHub runs frequent cron schedules only now and then, so each run starts the next one itself,
+  # 10 minutes after it began (workflow_dispatch with the built-in token is allowed to start runs).
+  # The cron above stays as a backup that restarts the chain if it ever stops.
+  # To pause: set the repository variable AUTO_REFRESH to "off" (Settings → Secrets and variables → Actions → Variables).
+  next:
+    needs: deploy
+    if: always() && github.ref == 'refs/heads/main' && vars.AUTO_REFRESH != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: write
+    steps:
+      - name: Start the next update 10 minutes after this one began
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          start=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
+          wait=$(( $(date -d "$start" +%s) + 600 - $(date +%s) ))
+          if [ "$wait" -gt 0 ]; then echo "Waiting ${wait}s"; sleep "$wait"; fi
+          # keep a single chain: if a push or the cron already queued a run, let that one carry on
+          busy=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/update-and-deploy.yml/runs?per_page=20" \
+            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.status == \"queued\" or .status == \"in_progress\" or .status == \"pending\" or .status == \"waiting\" or .status == \"requested\"))] | length")
+          if [ "$busy" -gt 0 ]; then echo "Another run is already queued or running; not starting one."; exit 0; fi
+          gh workflow run update-and-deploy.yml --ref main
+          echo "Next update started."

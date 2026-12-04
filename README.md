@@ -176,7 +176,7 @@ Shown but not part of the predictions: a pressure fall of 8+ hPa within 12 h (de
 - **Projected route:** the route ahead is projected from current course and speed, not the voyage plan.
 - **Typical cargo:** cargo classes describe each operator's typical trade, not voyage manifests.
 - **Free-tier weather:** Open-Meteo's free tier is for non-commercial use. A commercial project needs a paid Open-Meteo plan; the API is identical.
-- **Best-effort scheduling:** GitHub runs scheduled workflows best-effort (often every 10–20 min) and pauses them after 60 days without repo activity. A push or a manual run re-enables them.
+- **Refresh every 10 minutes:** GitHub runs frequent cron schedules only now and then (once in ~15 h here), so each run's `next` job starts the following run 10 minutes after it began, using `workflow_dispatch` with the built-in token. It skips if a run is already queued, so pushes don't start parallel chains. The cron remains as a backup restart. To pause, set the repository variable `AUTO_REFRESH` to `off`; to resume, delete it and run the workflow once.
 - **Screening tool:** this doesn't replace weather routing or the master's judgement.
 
 ## Run locally

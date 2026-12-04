@@ -8,7 +8,7 @@ Live 3D globe of 83 low-emission ships (16 wind-powered, 67 battery-electric / b
 
 ## How it runs
 
-- Static site in `site/`, deployed to GitHub Pages by `.github/workflows/update-and-deploy.yml` on every push to `main`, on manual runs, and on a 10-minute schedule.
+- Static site in `site/`, deployed to GitHub Pages by `.github/workflows/update-and-deploy.yml` on every push to `main`, on manual runs, every 10 minutes through a self-starting chain (`next` job), and on a backup cron.
 - Each run: `scripts/fetch-ais.mjs` (Open Waters AIS REST, anonymous, max 10 MMSIs per request; Fintraffic only for ships in or near the Baltic) then `scripts/fetch-weather.mjs` (Open-Meteo, ECMWF + GFS + ICON consensus plus marine), then `scripts/score.mjs` (scores past predictions with SE, Dawid–Sebastiani, CRPS / energy score and Brier, and learns the calibration factors that `bayes.js` applies; `continue-on-error`), then `scripts/behaviour.mjs` (Insights: wind dependence by mutual information, electrification screening by port-visit perplexity; samples wind for moving ships at most every 2 h; `continue-on-error`).
 - Data files `positions.json`, `weather.json`, `scores.json`, `score-state.json`, `insights.json` and `insights-state.json` are NOT committed: each run reads the previously deployed copy (PREVIOUS_URL, PREVIOUS_WEATHER_URL, PREVIOUS_SCORES_URL) and redeploys. Do not commit them.
 - Weather budget: full recompute about every 6 h (WEATHER_MAX_AGE_MIN 340); between runs only ships that moved > 0.5° are recomputed; locations are deduplicated to 0.05°; requests are paced with 429 retries and a 4-minute deadline; the weather step is `continue-on-error`. Keep it inside Open-Meteo's free limits (10k calls/day, 600/min).
@@ -31,7 +31,7 @@ Live 3D globe of 83 low-emission ships (16 wind-powered, 67 battery-electric / b
 
 ## Open items (as of 3 Dec 2026)
 
-1. Scheduled runs: GitHub never started the 10-minute cron because earlier commits were pushed by an app ("Claude" author). The schedule was re-saved from Simon's account on 3 Dec; verify on the Actions page that `schedule` runs appear. Commits made from this folder with Simon's own git identity keep it registered. GitHub pauses schedules after 60 days without commits.
+1. Automatic refresh: GitHub ran the 10-minute cron only once in ~15 h (first schedule run 4 Dec 06:48 UTC), so since 4 Dec each run's `next` job starts the following run 10 min after it began (workflow_dispatch with GITHUB_TOKEN; skips if a run is already queued, so there is one chain). The cron stays as a backup restart. Pause with the repository variable `AUTO_REFRESH=off`. GitHub pauses cron schedules after 60 days without commits; the chain does not depend on that.
 2. About 24 ships report destinations not in `ports.json` (e.g. NOBVK Brevik, PORT FOURCHON, MC546 offshore block).
 3. Renamed to MARGos on 3 Dec 2026 (redesign: dark 3D globe, Bayesian predictions). The repo and URL keep their old names. The prediction limits and error growth in `bayes.js` are starting values; since 3 Dec 2026 `score.mjs` re-sizes the uncertainty automatically from forecast checks (see the Method tab). The scoring-rules reference code is in `~/Desktop/Shipping and work/scoringrules-main`.
 4. Only ships heard by free terrestrial AIS are shown; Chinese electric ships (COSCO Green Water 01/02, Ningyuan Dian Kun) are missing for that reason.
