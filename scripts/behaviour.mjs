@@ -28,9 +28,9 @@ globalThis.WX_PACE = { concurrency: 1, retryWaitMs: 30e3, retries: 1, deadline: 
 
 const OUT_PUBLIC = 'site/data/insights.json', OUT_STATE = 'site/data/insights-state.json';
 const PREV = process.env.PREVIOUS_INSIGHTS_URL;
-const SAMPLE_EVERY_H = Number(process.env.SAMPLE_EVERY_H || 2);
+const SAMPLE_EVERY_H = Number(process.env.SAMPLE_EVERY_H || 1);
 const KEEP_DAYS = 120, MAX_SAMPLES = 600, MAX_VISITS = 300;
-const STORM_KN = 34, MIN_WIND_N = 40, MIN_VISITS = 4;
+const STORM_KN = 34, MIN_WIND_N = 40, EARLY_WIND_N = 15, MIN_VISITS = 4; // early: a first, less certain result from 15 samples
 const PORT_NM = 6, VISIT_MIN_H = 1;
 const now = Date.now();
 
@@ -94,7 +94,56 @@ if (rest.length) {
     rest.forEach(({ f, p, t }, i) => keep(f, p, t, WC.sample(res[i], 'wind_speed_10m', t / 1000).v, WC.sample(res[i], 'wind_direction_10m', t / 1000, 'dir').v));
   } catch (e) { failed = ` (Open-Meteo: ${e.message}; ${rest.length} ships wait for the next run)`; }
 }
-for (const [k, a] of Object.entries(st.wind)) st.wind[k] = a.filter(x => now - x[0] < KEEP_DAYS * 864e5).slice(-MAX_SAMPLES);
+// ---------- 1b. backfill from the AIS track ----------
+// Each stretch of track between two fixes 0.5–3 h apart gives a speed (distance / time) and a course
+// (bearing); the wind there and then comes from Open-Meteo's recent past (past_days). This fills the
+// history from the days already on the map instead of waiting for new fixes. Locations are snapped to
+// 0.5° and capped per run (BACKFILL_LOCS) so it stays well inside Open-Meteo's free limits;
+// st.bf[mmsi] remembers how far each ship's track has been read.
+const BACKFILL_LOCS = Number(process.env.BACKFILL_LOCS || 60);
+st.bf ||= {};
+let backfilled = 0;
+{
+  const snap = v => Math.round(v * 2) / 2, segs = [], locs = new Set(), bfBefore = { ...st.bf };
+  const order = [...fleet].sort((a, b) => (['sail', 'wing', 'rotor'].includes(b.tech) - ['sail', 'wing', 'rotor'].includes(a.tech)));
+  for (const f of order) {
+    const tr = positions.ships?.[f.mmsi]?.track || [], from = st.bf[f.mmsi] ?? 0, have = (st.wind[f.mmsi] || []).map(x => x[0]);
+    const mine = [];
+    let lastT = -Infinity;
+    // stretches of about an hour: from each point, the first later point at least 1 h on (at most 3 h)
+    for (let i = 0, j = 1; i < tr.length - 1; i = Math.max(i + 1, j)) {
+      j = i + 1; while (j < tr.length && tr[j][0] - tr[i][0] < 36e5) j++;
+      if (j >= tr.length) break;
+      const [t0, la0, lo0] = tr[i], [t1, la1, lo1] = tr[j], hrs = (t1 - t0) / 36e5, tm = (t0 + t1) / 2;
+      if (t1 <= from || now - tm > 30 * 864e5 || hrs > 3) continue;
+      const kn = VC.distanceNm([la0, lo0], [la1, lo1]) / hrs;
+      if (kn < 1 || kn > 30 || tm - lastT < SAMPLE_EVERY_H * 36e5 || have.some(h => Math.abs(h - tm) < SAMPLE_EVERY_H * 36e5)) continue;
+      const pt = [snap((la0 + la1) / 2), snap(WC.wrapLon((lo0 + lo1) / 2))];
+      mine.push({ f, t: Math.round(tm), sog: kn, cog: VC.bearing([la0, lo0], [la1, lo1]), pt, end: t1 });
+      lastT = tm;
+    }
+    const need = new Set(mine.map(x => x.pt.join())), fresh = [...need].filter(k => !locs.has(k));
+    if (locs.size + fresh.length > BACKFILL_LOCS && locs.size) break;         // the rest waits for the next run
+    fresh.forEach(k => locs.add(k)); segs.push(...mine);
+    if (tr.length) st.bf[f.mmsi] = Math.max(from, tr[tr.length - 1][0]);
+  }
+  if (segs.length) {
+    const days = Math.min(31, Math.ceil((now - Math.min(...segs.map(x => x.t))) / 864e5) + 1);
+    try {
+      const pts = [...locs].map(k => k.split(',').map(Number)), res = await WC.om(WC.FC, pts, `hourly=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn&past_days=${days}&forecast_days=1`);
+      const byLoc = new Map([...locs].map((k, i) => [k, res[i]]));
+      for (const x of segs) {
+        const r = byLoc.get(x.pt.join()); if (!r) continue;
+        const kn = WC.sample(r, 'wind_speed_10m', x.t / 1000).v, dir = WC.sample(r, 'wind_direction_10m', x.t / 1000, 'dir').v;
+        if (keep(x.f, { sog: x.sog, cog: x.cog }, x.t, kn, dir)) { backfilled++; added--; }
+      }
+    } catch (e) {
+      st.bf = bfBefore;                                                        // retry these ships next run
+      failed += ` (backfill: ${e.message})`;
+    }
+  }
+}
+for (const [k, a] of Object.entries(st.wind)) st.wind[k] = a.sort((x, y) => x[0] - y[0]).filter(x => now - x[0] < KEEP_DAYS * 864e5).slice(-MAX_SAMPLES);
 
 // ---------- 2. port visits ----------
 let visitsAdded = 0;
@@ -143,7 +192,7 @@ const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
 
 function windDependence(samples) {
   const ok = samples.filter(s => s[3] <= STORM_KN);
-  if (ok.length < MIN_WIND_N) return { n: ok.length };
+  if (ok.length < EARLY_WIND_N) return { n: ok.length };
   const sp = quartileBins(ok.map(s => s[1])), wb = ok.map(s => windBin(s[3], s[2]));
   const mi = mutualInfo(sp, wb, 4, 12);
   // permutation test: the same speeds shuffled against the same winds
@@ -159,7 +208,7 @@ function windDependence(samples) {
   // plain profile: median speed in light / moderate / fresh / strong wind, off the wind (≥ 60°)
   const prof = [0, 1, 2, 3].map(b => { const v = ok.filter(s => s[2] >= 60 && binOf(s[3], STRENGTH) === b).map(s => s[1]); return v.length >= 3 ? +median(v).toFixed(1) : null; });
   const verdict = p < 0.05 && share >= 0.15 ? 'driven' : p < 0.05 ? 'some' : 'none';
-  return { n: ok.length, mi: +mi.toFixed(3), nullMi: +nullMean.toFixed(3), p: +p.toFixed(3), share: +share.toFixed(3), verdict, prof };
+  return { n: ok.length, early: ok.length < MIN_WIND_N, mi: +mi.toFixed(3), nullMi: +nullMean.toFixed(3), p: +p.toFixed(3), share: +share.toFixed(3), verdict, prof };
 }
 
 function portPattern(visits) {
@@ -177,7 +226,7 @@ function portPattern(visits) {
 }
 
 // ---------- output ----------
-const out = { updatedAt: new Date(now).toISOString(), since: st.since, minWindN: MIN_WIND_N, minVisits: MIN_VISITS, wind: {}, ports: {}, chargers: [] };
+const out = { updatedAt: new Date(now).toISOString(), since: st.since, minWindN: MIN_WIND_N, earlyWindN: EARLY_WIND_N, minVisits: MIN_VISITS, wind: {}, ports: {}, chargers: [] };
 for (const f of fleet) {
   if (st.wind[f.mmsi]?.length) out.wind[f.mmsi] = windDependence(st.wind[f.mmsi]);
   if (st.visits[f.mmsi]?.length) out.ports[f.mmsi] = portPattern(st.visits[f.mmsi]);
@@ -196,4 +245,4 @@ out.totals = { windSamples: Object.values(st.wind).reduce((t, a) => t + a.length
 await writeFile(OUT_STATE, JSON.stringify(st));
 await writeFile(OUT_PUBLIC, JSON.stringify(out));
 const ready = Object.values(out.wind).filter(x => x.verdict).length, readyP = Object.values(out.ports).filter(x => x.verdict).length;
-console.log(`Insights: +${added} wind samples, ${fromForecast} from this run's forecast${failed} (${out.totals.windSamples} total, ${ready} ships scored), +${visitsAdded} port visits (${out.totals.visits} total, ${readyP} ships screened).`);
+console.log(`Insights: +${added} wind samples, ${fromForecast} from this run's forecast, +${backfilled} backfilled from tracks${failed} (${out.totals.windSamples} total, ${ready} ships scored), +${visitsAdded} port visits (${out.totals.visits} total, ${readyP} ships screened).`);

@@ -604,3 +604,14 @@ select{color-scheme:dark}
 .fbrief .bl:first-of-type{color:var(--mute)}
 .fbrief i{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;vertical-align:1px}
 .fsub{font:600 11px var(--cond);letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.wxhead .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#2a9d6f;box-shadow:0 0 8px #2a9d6f;margin-right:5px;vertical-align:1px}
+.mini-card{padding:10px 14px}
+.mini-card summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-size:13px}
+.mini-card summary::-webkit-details-marker{display:none}
+.mini-card summary b{font:600 13.5px var(--cond)}
+.mini-card summary span{color:var(--mute);margin-left:auto;font-size:12px}
+.mini-card summary::after{content:'▸';color:var(--mute);font-size:11px}
+.mini-card[open] summary::after{content:'▾'}
+.mini-card[open] summary{margin-bottom:8px}
+.insrow.pend .in{color:var(--mute)}
+.insh{margin:12px 0 4px}

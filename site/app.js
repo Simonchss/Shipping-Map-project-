@@ -3,6 +3,8 @@
 // + map weather layers from Open-Meteo + risk / uncertainty scores (scoring.js).
 {
 const WC = globalThis.WeatherCore, SC = globalThis.Scoring, VC = globalThis.VoyageCore, BY = globalThis.Bayes;
+// data files: ask the server whether they changed (ETag) instead of downloading them again every time
+const FRESH = { cache: 'no-cache' };
 const POS_REFRESH_MS = 2 * 60e3, WX_REFRESH_MS = 30 * 60e3, WX_FILE_MAX_AGE_H = 8;
 
 const WIND = [[0, '#cfe8f3'], [8, '#9fd3e6'], [12, '#7cc8a4'], [18, '#c6dd6a'], [24, '#f2c84b'], [30, '#f09a3e'], [38, '#e0572e'], [46, '#a8326e']];
@@ -45,7 +47,7 @@ const S = {
   wx: {}, wxMeta: null, unc: {}, risk: {}, voy: {}, selected: null, hour: 0, grid: null,
   ports: {}, ops: {}, voyages: [],
   f: { q: '', risk: 'all', tech: 'all', status: 'all', op: 'all', sort: store.get('wfl.sort', 'risk') },
-  layers: Object.assign({ wind: true, waves: true, currents: false, tracks: true, unc: true, dest: true }, store.get('wfl.layers', {})),
+  layers: Object.assign({ wind: false, waves: false, currents: false, tracks: true, unc: true, dest: true }, store.get('wfl.layers2', {})),
 };
 const fixed = () => S.fleet.filter(f => S.pos[f.mmsi]?.lat != null);
 const headingOf = p => p.heading ?? p.cog;
@@ -169,7 +171,7 @@ $('wave-scale').innerHTML = scaleBar(WAVE, '+');
 $('method').innerHTML = BY.methodHtml(null);
 // Forecast checks from scripts/score.mjs: their calibration factors re-size every uncertainty.
 async function loadScores() {
-  try { const r = await fetch(`data/scores.json?t=${Date.now()}`); if (r.ok) { S.scores = await r.json(); BY.setCalibration(S.scores.calib); } } catch {}
+  try { const r = await fetch('data/scores.json', FRESH); if (r.ok) { S.scores = await r.json(); BY.setCalibration(S.scores.calib); } } catch {}
   $('method').innerHTML = BY.methodHtml(S.scores);
   if (S.tab === 'weather') renderWeatherTab();
 }
@@ -188,7 +190,7 @@ async function loadFleet() {
     .map(o => `<option value="${esc(o.id)}">${esc(o.name)} (${esc(S.fleet.filter(f => f.operatorId === o.id).length)})</option>`).join('');
 }
 async function loadPositions() {
-  const r = await fetch(`data/positions.json?t=${Date.now()}`);
+  const r = await fetch('data/positions.json', FRESH);
   if (!r.ok) throw new Error(`positions HTTP ${r.status}`);
   const j = await r.json();
   S.demo = !!j.demo;
@@ -201,7 +203,7 @@ async function loadPositions() {
 async function loadWeather() {
   let data = null, source = 'shared';
   try {
-    const r = await fetch(`data/weather.json?t=${Date.now()}`);
+    const r = await fetch('data/weather.json', FRESH);
     if (r.ok) {
       const j = await r.json();
       if (j.ships && Date.now() - Date.parse(j.generatedAt) < WX_FILE_MAX_AGE_H * 36e5) data = j;
@@ -527,6 +529,7 @@ function renderList() {
   renderShips(list);
   if (S.tab === 'weather') renderWeatherTab(list);
   if (S.tab === 'ops') renderOpsTab();
+  if (S.tab === 'ins') renderInsTab();
 }
 
 // ---------- map: ships, tracks, uncertainty ----------
@@ -743,6 +746,7 @@ $('op-select').addEventListener('change', e => { S.f.op = e.target.value; render
 
 // ---------- map weather layers (visible area, single best-match model) ----------
 let gridTimer = null, gridSeq = 0;
+const GRIDS = new Map(), GRID_TTL_MS = 30 * 60e3;
 const scheduleGrid = () => { clearTimeout(gridTimer); gridTimer = setTimeout(loadGrid, 700); };
 async function loadGrid() {
   if (!S.layers.wind && !S.layers.waves && !S.layers.currents) { drawGrid(); return; }
@@ -754,6 +758,9 @@ async function loadGrid() {
   const q = Math.max(1, Math.round((n - s) / 6));
   const key = [s, n, w, e].map(v => Math.round(v / q) * q).join() + `:${nx}x${ny}`;
   if (S.grid?.key === key) { drawGrid(); return; }
+  // views seen in the last 30 min are reused: each grid costs Open-Meteo up to 88 location calls
+  const hit = GRIDS.get(key);
+  if (hit && Date.now() - hit.at < GRID_TTL_MS) { S.grid = hit; drawGrid(); return; }
   const dx = (e - w) / nx, dy = (n - s) / ny, pts = [];
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) pts.push([s + dy * (j + .5), w + dx * (i + .5)]);
   const seq = ++gridSeq;
@@ -763,7 +770,9 @@ async function loadGrid() {
       WC.om(WC.MA, pts, 'hourly=wave_height,ocean_current_velocity,ocean_current_direction&forecast_days=4').catch(() => []),
     ]);
     if (seq !== gridSeq) return;
-    S.grid = { key, pts, dx, dy, wx, sea, cellPx: Math.round(Math.max(size.x / nx, size.y / ny) * 0.85) };
+    S.grid = { key, pts, dx, dy, wx, sea, cellPx: Math.round(Math.max(size.x / nx, size.y / ny) * 0.85), at: Date.now() };
+    GRIDS.delete(key); GRIDS.set(key, S.grid);
+    while (GRIDS.size > 12) GRIDS.delete(GRIDS.keys().next().value);
     drawGrid();
   } catch (err) { console.warn('Grid failed', err); }
 }
@@ -800,7 +809,7 @@ map.on('moveend', scheduleGrid);
 for (const input of document.querySelectorAll('[data-layer]')) {
   input.checked = !!S.layers[input.dataset.layer];
   input.addEventListener('change', () => {
-    S.layers[input.dataset.layer] = input.checked; store.set('wfl.layers', S.layers);
+    S.layers[input.dataset.layer] = input.checked; store.set('wfl.layers2', S.layers);
     if (['tracks', 'unc', 'dest'].includes(input.dataset.layer)) renderShips(); else loadGrid(); // redraws from cache or fetches
   });
 }
@@ -1014,7 +1023,7 @@ $('wx-cond').addEventListener('click', e => { const b = e.target.closest('.tship
 
 // ---------- insights tab: what ships actually do (scripts/behaviour.mjs → data/insights.json) ----------
 async function loadInsights() {
-  try { const r = await fetch(`data/insights.json?t=${Date.now()}`); if (r.ok) S.ins = await r.json(); } catch {}
+  try { const r = await fetch('data/insights.json', FRESH); if (r.ok) S.ins = await r.json(); } catch {}
   if (S.tab === 'ins') renderInsTab();
 }
 const WIND_VERDICT = { driven: ['Sails on wind', '#3fbf8a'], some: ['Some wind effect', '#c6dd6a'], none: ['No wind signal', '#7d8f96'] };
@@ -1045,11 +1054,36 @@ function renderInsTab() {
   const nOf = test => scored.filter(x => test(x.f)).length;
   const sail = f => f.tech === 'sail', assist = f => f.tech === 'rotor' || f.tech === 'wing', other = f => !WIND_TECH.has(f.tech);
   const shown = [...scored.filter(x => WIND_TECH.has(x.f.tech)), ...scored.filter(x => !WIND_TECH.has(x.f.tech) && x.w.verdict !== 'none')];
-  const quiet = scored.length - shown.length, collecting = W.filter(x => !x.w.verdict).length;
+  const quiet = scored.length - shown.length, collecting = W.filter(x => !x.w.verdict && !WIND_TECH.has(x.f.tech)).length;
   const windRows = shown.map(({ f, w }) => `<li><button type="button" class="insrow" data-m="${esc(f.mmsi)}">
       <span class="in">${esc(f.name)}${chip(f)}</span>
       <span class="ib"><i style="width:${Math.max(2, Math.min(100, w.share * 100 / 0.6))}%;background:${WIND_VERDICT[w.verdict][1]}"></i></span>
-      <span class="iv"><b>${esc(pctTxt(w.share))}</b><small>${esc(WIND_VERDICT[w.verdict][0])}</small></span></button></li>`).join('');
+      <span class="iv"><b>${esc(pctTxt(w.share))}</b><small>${esc(WIND_VERDICT[w.verdict][0])}${w.early ? ` · early, ${esc(w.n)} samples` : ''}</small></span></button></li>`).join('');
+  // ---- live: wind ships under way right now ----
+  const now = S.fleet.filter(f => WIND_TECH.has(f.tech) && S.unc[f.mmsi]?.moving).map(f => ({ f, p: S.pos[f.mmsi], r: S.wx[f.mmsi]?.rows?.[0] }))
+    .sort((a, b) => goodSailing(b.r?.kn, b.r?.a) - goodSailing(a.r?.kn, a.r?.a) || (b.p.sog ?? 0) - (a.p.sog ?? 0));
+  const nGood = now.filter(x => goodSailing(x.r?.kn, x.r?.a)).length;
+  const nowRows = now.map(({ f, p, r }) => { const g = goodSailing(r?.kn, r?.a);
+    return `<li><button type="button" class="insrow" data-m="${esc(f.mmsi)}">
+      <span class="in">${esc(f.name)}${chip(f)}<small>${r ? `${esc(fmt(r.kn))} kn wind${r.a != null ? `, ${esc(pointOfSail(r.a))}` : ''}` : 'wind loading'}</small></span>
+      <span class="iv"><b>${esc(fmt(p.sog, 1))}</b><small>kn</small></span>
+      <span class="iv"><b style="color:${g ? '#3fbf8a' : 'var(--mute)'}">${g ? 'Sail' : 'Engine'}</b><small>${esc(g ? 'good wind' : !r || r.kn == null ? 'no wind data' : r.kn < 12 ? 'too little wind' : r.kn > 30 ? 'too much wind' : r.a == null ? 'no heading' : Math.abs(r.a) < 60 ? 'wind ahead' : 'wind astern')}</small></span></button></li>`; }).join('');
+  const nowCard = `<details class="card mini-card" ${S.nowOpen ? 'open' : ''}>
+      <summary><b>Sailing now</b><span>${esc(nGood)}/${esc(now.length)} under way in sailing wind</span></summary>
+      <p class="fine0">Wind-assisted ships under way at the last AIS fix. "Sail": 12–30 kn true wind, 60–150° off the bow.</p>
+      ${now.length ? `<ul class="inslist">${nowRows}</ul>` : '<p class="fine0">No wind-assisted ship is under way right now.</p>'}
+    </details>`;
+  const best = W.filter(x => !x.w.verdict).reduce((m, x) => Math.max(m, x.w.n || 0), 0);
+  // why a wind ship has no new samples: only fresh fixes of ships under way count
+  const whyWaiting = f => { const p = S.pos[f.mmsi], age = p?.time ? Date.now() - fixTime(p) : Infinity;
+    return !p?.time ? 'no AIS fix yet' : age > 6 * 36e5 ? `out of AIS range for ${durTxt(age)}` : S.unc[f.mmsi]?.moving ? 'under way: sampling every hour' : `${!p.navStatus || /under way/i.test(p.navStatus) ? `stopped (${fmt(p.sog ?? 0, 1)} kn)` : p.navStatus.toLowerCase()}: waits until it moves`; };
+  const EARLY = I.earlyWindN ?? 15, scoredSet = new Set(scored.map(x => x.f.mmsi));
+  const pending = S.fleet.filter(f => WIND_TECH.has(f.tech) && !scoredSet.has(f.mmsi)).map(f => ({ f, n: I.wind?.[f.mmsi]?.n ?? 0 })).sort((a, b) => b.n - a.n);
+  const pendRows = pending.map(({ f, n }) => `<li><button type="button" class="insrow pend" data-m="${esc(f.mmsi)}">
+      <span class="in">${esc(f.name)}${chip(f)}<small>${esc(whyWaiting(f))}</small></span>
+      <span class="ib"><i style="width:${Math.max(2, Math.min(100, n * 100 / EARLY))}%;background:#4b5a61"></i></span>
+      <span class="iv"><b>${esc(n)}/${esc(EARLY)}</b><small>samples</small></span></button></li>`).join('');
+  const upd = I.updatedAt ? ago(Date.now() - Date.parse(I.updatedAt)) : '';
   // ---- 2. electrification ----
   const P = Object.entries(I.ports || {}).map(([m, p]) => ({ f: ship(m), p })).filter(x => x.f);
   const screened = P.filter(x => x.p.verdict).sort((a, b) => a.p.perplexity - b.p.perplexity);
@@ -1063,7 +1097,7 @@ function renderInsTab() {
   const since = new Date(I.since).toLocaleDateString([], { day: 'numeric', month: 'short' });
   el.innerHTML = `
     <div class="card">
-      <div class="wxhead"><h2 class="ch">Who really sails on wind</h2><span>${esc(scored.length)} ships</span></div>
+      <div class="wxhead"><h2 class="ch">Who really sails on wind</h2><span><span class="dot"></span>${esc(scored.length)} scored · ${esc(upd)}</span></div>
       <p class="fine0">How much the wind each ship meets explains its speed: mutual information between AIS speed and wind strength and angle, above what chance gives. Storm hours are left out.</p>
       ${scored.length ? `<div class="kpis k3">
         ${big(grp(sail), 'Sail ships', `${nOf(sail)} scored`)}
@@ -1072,8 +1106,10 @@ function renderInsTab() {
       </div>
       <ul class="inslist">${windRows}</ul>
       ${quiet ? `<p class="fine0">${esc(quiet)} other ship${quiet === 1 ? '' : 's'}: no wind signal, as expected without sails.</p>` : ''}` : ''}
-      ${collecting ? `<p class="fine0">${esc(collecting)} ship${collecting === 1 ? '' : 's'} still collecting (${esc(I.minWindN)} samples under way needed).</p>` : ''}
+      ${pending.length ? `<h3 class="ch3 insh">Wind ships still collecting</h3><ul class="inslist">${pendRows}</ul>` : ''}
+      ${collecting ? `<p class="fine0">${esc(collecting)} other ship${collecting === 1 ? '' : 's'} (battery and hybrid) still collecting: a first result at ${esc(I.earlyWindN ?? 15)} samples under way, a firm one at ${esc(I.minWindN)} (best so far ${esc(best)}; one sample per hour under way).</p>` : ''}
     </div>
+    ${nowCard}
     <div class="card">
       <div class="wxhead"><h2 class="ch">Who could go electric</h2><span>${esc(screened.length)} ships</span></div>
       <p class="fine0">From each ship's port calls: the effective number of ports it uses (2<sup>entropy</sup>) and its typical leg. Few ports and short legs mean predictable charging.</p>
@@ -1090,6 +1126,7 @@ function renderInsTab() {
     <p class="fine0 insnote">Learned from public AIS and Open-Meteo since ${esc(since)}: ${esc(I.totals?.windSamples ?? 0)} wind samples, ${esc(I.totals?.visits ?? 0)} port calls. Grows with every update.</p>`;
 }
 $('ins').addEventListener('click', e => { const b = e.target.closest('.insrow'); if (b) select(Number(b.dataset.m)); });
+$('ins').addEventListener('toggle', e => { if (e.target.matches('details.mini-card')) S.nowOpen = e.target.open; }, true);
 
 // ---------- operators tab ----------
 function renderOpsTab() {
@@ -1120,7 +1157,9 @@ $('ops-list').addEventListener('click', e => { const b = e.target.closest('.mate
 function syncHeights() { document.documentElement.style.setProperty('--filters-h', `${document.querySelector('.tabs').offsetHeight + $('filters').offsetHeight + 8}px`); }
 const renderAll = () => { checkFollow(); renderStatus(); renderList(); renderDetail(); syncHeights(); };
 async function refreshPositions() {
+  const before = S.updatedAt;
   try { await loadPositions(); } catch (e) { $('status').textContent = `Could not load positions (${e.message})`; return false; }
+  if (before && S.updatedAt === before) { renderStatus(); return true; } // nothing new since the last check: no redraw
   scoreAll(); renderAll(); followCam(); return true;
 }
 (async () => {
@@ -1134,7 +1173,7 @@ async function refreshPositions() {
   await loadWeather(); renderAll();
   let stamp = S.updatedAt;
   setInterval(async () => { if (await refreshPositions() && S.updatedAt !== stamp) { stamp = S.updatedAt; await loadWeather(); renderAll(); } }, POS_REFRESH_MS);
-  setInterval(async () => { await loadScores(); await loadInsights(); await loadWeather(); renderAll(); S.grid = null; loadGrid(); }, WX_REFRESH_MS);
+  setInterval(async () => { await loadScores(); await loadInsights(); await loadWeather(); renderAll(); S.grid = null; GRIDS.clear(); loadGrid(); }, WX_REFRESH_MS);
   setInterval(renderStatus, 60e3);
 })();
 }

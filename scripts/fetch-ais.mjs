@@ -57,6 +57,17 @@ let ships = prev.demo ? {} : (prev.ships || {});
 const counts = {};
 
 // One place where every source's position lands; older fixes than what we hold are ignored.
+// Track points: a new point when the ship has moved, or every 30 min while it moves slowly.
+// While it stays put (within ~1 nm) only the first and the latest point of the stay are kept,
+// so a ship sitting in port does not add a point every 30 minutes.
+const near = (a, b) => Math.hypot(a[1] - b[1], a[2] - b[2]) <= 0.02;
+function addPoint(track, pt) {
+  const last = track[track.length - 1], prev = track[track.length - 2];
+  if (last && pt[0] <= last[0]) return;
+  if (last && prev && near(last, pt) && near(prev, pt)) { last[0] = pt[0]; return; }  // still at the same spot: move the stay's end
+  if (!last || !near(last, pt) || pt[0] - last[0] > 30 * 60e3) track.push(pt);
+}
+const thin = track => { const out = []; for (const p of track) addPoint(out, [p[0], +p[1].toFixed(4), +p[2].toFixed(4)]); return out; };
 function applyPosition({ mmsi, lat, lon, time, cog, sog, heading, nav, name, source }) {
   mmsi = String(mmsi);
   if (!wanted.has(mmsi)) return;
@@ -71,8 +82,7 @@ function applyPosition({ mmsi, lat, lon, time, cog, sog, heading, nav, name, sou
     heading: heading >= 0 && heading < 360 ? heading : null,
     navStatus: nav == null ? s.navStatus ?? null : typeof nav === 'string' ? nav.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : (NAV[nav] ?? null),
   });
-  const last = s.track[s.track.length - 1], t = Date.parse(time);
-  if (!last || Math.hypot(last[1] - s.lat, last[2] - s.lon) > 0.02 || t - last[0] > 30 * 60e3) s.track.push([t, s.lat, s.lon]);
+  addPoint(s.track, [Date.parse(time), +s.lat.toFixed(4), +s.lon.toFixed(4)]);
   counts[source] = (counts[source] || 0) + 1;
 }
 function applyStatic(mmsi, { destination, eta }) {
@@ -174,7 +184,7 @@ await Promise.all([
 
 const received = Object.values(counts).reduce((a, b) => a + b, 0);
 const cutoff = Date.now() - TRACK_DAYS * 864e5;
-for (const s of Object.values(ships)) s.track = (s.track || []).filter(p => p[0] >= cutoff).slice(-MAX_TRACK);
+for (const s of Object.values(ships)) s.track = thin((s.track || []).filter(p => p[0] >= cutoff)).slice(-MAX_TRACK);
 
 // Stay on the labelled sample data until the first real position arrives.
 const out = !prev.demo || received > 0
